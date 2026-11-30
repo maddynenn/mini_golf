@@ -14,6 +14,7 @@ REPO_ROOT = os.path.dirname(SRC_DIR)
 CONFIG_DIR = os.path.join(REPO_ROOT, 'config')
 NAV2_PARAMS = os.path.join(CONFIG_DIR, 'nav2_params.yaml')
 PLAN_ONLY_RVIZ = os.path.join(CONFIG_DIR, 'rviz', 'plan_only.rviz')
+COURSE_FILE = os.path.join(CONFIG_DIR, 'course.yaml')
 
 MAPS_DIR = os.path.join(REPO_ROOT, 'assets', 'maps')
 WVH_MAP = os.path.join(MAPS_DIR, 'WVH_edit.yaml')

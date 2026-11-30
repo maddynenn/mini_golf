@@ -5,7 +5,6 @@ floor point (x, y) is at camera-frame (x, -y, 1 - r).
 
 Needs the ROS environment (source ~/ament_ws/install/setup.bash).
 """
-import math
 from types import SimpleNamespace
 
 import numpy as np
@@ -116,8 +115,3 @@ def test_find_ball_no_depth_at_blob():
     u, v, rad, _ = ball_on_floor(0.3, 0.1)
     bgr, _ = frames([(u, v, rad, 1.0)])
     assert detection.find_ball(make_node(bgr, np.zeros((H, W), np.uint16))) is None
-
-
-def test_hole_is_fixed():
-    assert detection.find_hole(None) == detection.HOLE
-    assert all(math.isfinite(c) for c in detection.HOLE)

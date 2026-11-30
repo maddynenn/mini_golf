@@ -14,18 +14,15 @@ Test it on its own (driver + camera running, robot stowed):
 
 From other code (after detection.setup(node) and moving.setup(node)):
 
-    ball = scan.scan_for_ball(node)   # (x, y) in detection.FLOOR_FRAME, or None
+    ball = scan.scan_for_ball(node)   # (x, y) in ball_detector.FLOOR_FRAME, or None
 
 The head is left pointing at the ball.
 """
 import math
 import time
 
-from geometry_msgs.msg import Twist
-import hello_helpers.hello_misc as hm
-
-from mini_golf.game import shot as moving
-from mini_golf.perception import ball_detector as detection
+from mini_golf.navigation.base import turn_in_place
+from mini_golf.perception import ball_detector
 
 # --- Head sweep ---
 PAN_MIN, PAN_MAX = -3.9, 1.5   # rad, joint_head_pan limits (stretch_description URDF)
@@ -46,7 +43,6 @@ CONFIRM_DIST = 0.15            # m, hits further apart than this don't agree
 # --- Base turn when the sweep finds nothing ---
 BASE_TURN = math.pi / 2        # rad, CCW
 MAX_BASE_TURNS = 1             # 0 = head sweep only, never move the base
-TURN_SPEED = 0.4               # rad/s
 
 
 def scan_for_ball(node):
@@ -55,12 +51,12 @@ def scan_for_ball(node):
     for turn in range(MAX_BASE_TURNS + 1):
         if turn > 0:
             log.info(f'scan: no ball found, turning the base {math.degrees(BASE_TURN):.0f} deg')
-            _turn_base(node, BASE_TURN)
+            turn_in_place(node, BASE_TURN)
         node.switch_to_position_mode()   # head moves are only honoured in position mode
         time.sleep(1.0)
         ball = _sweep_head(node)
         if ball is not None:
-            log.info(f'scan: ball at ({ball[0]:.2f}, {ball[1]:.2f}) in {detection.FLOOR_FRAME}')
+            log.info(f'scan: ball at ({ball[0]:.2f}, {ball[1]:.2f}) in {ball_detector.FLOOR_FRAME}')
             return ball
     log.warn('scan: ball not found anywhere')
     return None
@@ -82,7 +78,7 @@ def _sweep_head(node):
             if not _fresh_frames(node):
                 log.warn('scan: no fresh camera frame, skipping this view')
                 continue
-            ball = detection.find_ball(node)
+            ball = ball_detector.find_ball(node)
             if ball is None:
                 continue
             ball = _confirm(node, ball)
@@ -116,31 +112,9 @@ def _confirm(node, first_hit):
     for _ in range(CONFIRM_FRAMES - 1):
         if not _fresh_frames(node):
             continue
-        p = detection.find_ball(node)
+        p = ball_detector.find_ball(node)
         if p is not None and math.dist(p, first_hit) <= CONFIRM_DIST:
             hits.append(p)
     if len(hits) < CONFIRM_HITS:
         return None
     return (sum(p[0] for p in hits) / len(hits), sum(p[1] for p in hits) / len(hits))
-
-
-def _turn_base(node, angle, timeout=30.0):
-    """Turn the base in place by angle (rad, CCW positive) using cmd_vel."""
-    if not hasattr(node, 'cmd_vel'):
-        moving.setup(node)
-    node.switch_to_navigation_mode()
-    time.sleep(1.0)
-
-    (_, _, prev), _ = node.get_robot_floor_pose_xya()
-    turned = 0.0
-    start = time.time()
-    while abs(angle - turned) > 0.05 and time.time() - start < timeout:
-        (_, _, a), _ = node.get_robot_floor_pose_xya()
-        turned += hm.angle_diff_rad(a, prev)
-        prev = a
-        err = angle - turned
-        cmd = Twist()
-        cmd.angular.z = math.copysign(min(TURN_SPEED, max(0.15, 1.5 * abs(err))), err)
-        node.cmd_vel.publish(cmd)
-        time.sleep(0.05)
-    moving.stop_base(node)   # must fully stop before switching back to position mode

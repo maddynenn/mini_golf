@@ -11,7 +11,7 @@ import pytest
 detection = pytest.importorskip('mini_golf.perception.ball_detector')
 moving = pytest.importorskip('mini_golf.game.shot')
 scan = pytest.importorskip('mini_golf.perception.ball_search')
-swing = pytest.importorskip('mini_golf.manipulation.swing')
+arm = pytest.importorskip('mini_golf.manipulation.arm')
 
 
 def quiet_node():
@@ -115,12 +115,12 @@ def test_pan_positions_cover_range():
 
 def test_clamp_to_limits_clamps_low_values():
     pose = {'joint_lift': 0.1, 'joint_wrist_pitch': -3.0, 'joint_wrist_yaw': 1.0}
-    safe = swing.clamp_to_limits(quiet_node(), pose)
-    assert safe == {'joint_lift': swing.MIN_LIFT, 'joint_wrist_pitch': swing.MIN_WRIST_PITCH,
+    safe = arm.clamp_to_limits(quiet_node(), pose)
+    assert safe == {'joint_lift': arm.MIN_LIFT, 'joint_wrist_pitch': arm.MIN_WRIST_PITCH,
                     'joint_wrist_yaw': 1.0}
     assert pose['joint_lift'] == 0.1        # input not modified
 
 
 def test_clamp_to_limits_leaves_safe_pose():
     pose = {'joint_lift': 0.9, 'wrist_extension': 0.2}
-    assert swing.clamp_to_limits(quiet_node(), pose) == pose
+    assert arm.clamp_to_limits(quiet_node(), pose) == pose

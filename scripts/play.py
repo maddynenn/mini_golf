@@ -8,8 +8,8 @@ head camera (ros2 launch stretch_core d435i_low_resolution.launch.py).
 """
 import _paths  # noqa: F401  (makes mini_golf importable)
 
-from mini_golf.game.play import MiniGolf
+from mini_golf.game.play import play_hole
+from mini_golf.ros_utils import run_node
 
 if __name__ == '__main__':
-    node = MiniGolf()
-    node.main()
+    run_node('mini_golf', play_hole)

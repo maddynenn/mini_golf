@@ -20,51 +20,16 @@ with the robot already parked next to the ball:
 """
 import time
 
+from mini_golf.manipulation.arm import SETTLE_TIME, WRIST_YAW_OUT, move
+
 # --- Tunables (start from the values in mini-golf1.py) ---
 HOME_LIFT = 0.6             # m, joint_lift home height (from mini-golf1.py)
 INCH = 0.0254               # m
 LIFT_HEIGHT = HOME_LIFT - 2 * INCH  # m, 2 in below home = 0.5492
 ARM_EXTENSION = 0.2         # m, wrist_extension
 BACKSWING_YAW = -1.57       # rad, joint_wrist_yaw at the top of the backswing
-WRIST_YAW_OUT = 0.0         # rad, joint_wrist_yaw straight out from the arm (club clear of the robot)
 IMPACT_YAW = 1.0            # rad, joint_wrist_yaw at the end of the swing (past center = follow-through)
 DOWNSWING_DURATION = 0.5    # s, shorter = harder hit (if your hello_helpers supports it)
-SETTLE_TIME = 1.0           # s, pause between stages so the arm stops shaking
-
-# --- Basket limits ---
-# The basket on the base is in the way, so the arm can't go all the way down.
-# Placeholders: find the real values on the robot by lowering slowly
-# (stretch_xbox_controller / small steps) and noting where it gets close.
-# Every move goes through move(), which clamps to these.
-MIN_LIFT = 0.4              # m, lowest joint_lift that clears the basket (TODO: measure)
-MIN_WRIST_PITCH = -1.57     # rad, lowest joint_wrist_pitch at LIFT_HEIGHT (TODO: measure)
-
-
-def clamp_to_limits(node, pose):
-    """Keep the arm out of the basket. Logs a warning if anything gets clamped."""
-    safe = dict(pose)
-    if 'joint_lift' in safe and safe['joint_lift'] < MIN_LIFT:
-        safe['joint_lift'] = MIN_LIFT
-    if 'joint_wrist_pitch' in safe and safe['joint_wrist_pitch'] < MIN_WRIST_PITCH:
-        safe['joint_wrist_pitch'] = MIN_WRIST_PITCH
-    if safe != pose:
-        node.get_logger().warn(f'Clamped {pose} -> {safe} to avoid the basket')
-    return safe
-
-
-def move(node, pose, wait=SETTLE_TIME, duration=None):
-    """Blocking move, then pause. duration speeds up/slows down the move if supported."""
-    pose = clamp_to_limits(node, pose)
-    node.get_logger().info(f'Moving: {pose}')
-    if duration is None:
-        node.move_to_pose(pose, blocking=True)
-    else:
-        try:
-            node.move_to_pose(pose, blocking=True, duration=duration)
-        except TypeError:
-            node.get_logger().warn('move_to_pose has no duration arg; using default speed')
-            node.move_to_pose(pose, blocking=True)
-    time.sleep(wait)
 
 
 def get_ready(node, extend_first=True):

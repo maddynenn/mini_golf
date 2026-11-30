@@ -12,13 +12,14 @@ Run it on its own to test just this part (driver running, nothing else needed):
 main.py calls startup.run(node).
 """
 from mini_golf.manipulation import swing
+from mini_golf.manipulation.arm import WRIST_YAW_OUT, move
 
 GRIPPER_OPEN = 0.4        # rad, joint_gripper_finger_left (bigger = wider; ~0.6 is fully open)
 GRIPPER_CLOSED = 0.0      # rad, fingers together without squeezing (negative squeezes)
 GRIPPER_OPEN_TIME = 2.0   # s to hold the claw open
 LIFT_TOP = 1.05           # m, joint_lift near the top (max ~1.10)
-# joint_wrist_yaw directions (checked against the robot's URDF; the arm sticks out the robot's right side):
-WRIST_YAW_OUTWARD = 0.0   # rad, gripper straight out from the arm, away from the robot (club has room)
+# joint_wrist_yaw directions (checked against the robot's URDF; the arm sticks out the robot's right side;
+# straight out is arm.WRIST_YAW_OUT):
 WRIST_YAW_FRONT = 1.57    # rad, gripper toward the robot's front (3.4 = stow, all the way in)
 WRIST_YAW_INSIDE = WRIST_YAW_FRONT + 1.48   # rad, another ~85 deg inward (= 3.05) so the club is inside
 
@@ -32,19 +33,19 @@ def startup_routine(node):
 
     # Stow leaves the gripper tucked in, where the robot blocks the club: face it out first.
     log.info('Startup: turning the gripper outward')
-    swing.move(node, {'joint_wrist_yaw': WRIST_YAW_OUTWARD})
+    move(node, {'joint_wrist_yaw': WRIST_YAW_OUT})
 
     log.info(f'Startup: opening the claw for {GRIPPER_OPEN_TIME:.0f} s')
-    swing.move(node, {'joint_gripper_finger_left': GRIPPER_OPEN}, wait=GRIPPER_OPEN_TIME)
+    move(node, {'joint_gripper_finger_left': GRIPPER_OPEN}, wait=GRIPPER_OPEN_TIME)
     log.info('Startup: closing the claw')
-    swing.move(node, {'joint_gripper_finger_left': GRIPPER_CLOSED})
+    move(node, {'joint_gripper_finger_left': GRIPPER_CLOSED})
 
     log.info('Startup: raising the arm to the top')
-    swing.move(node, {'joint_lift': LIFT_TOP})
+    move(node, {'joint_lift': LIFT_TOP})
     log.info('Startup: rotating the gripper to the front')
-    swing.move(node, {'joint_wrist_yaw': WRIST_YAW_FRONT})
+    move(node, {'joint_wrist_yaw': WRIST_YAW_FRONT})
     log.info('Startup: rotating the gripper another ~85 deg inward (club inside)')
-    swing.move(node, {'joint_wrist_yaw': WRIST_YAW_INSIDE})
+    move(node, {'joint_wrist_yaw': WRIST_YAW_INSIDE})
 
 
 def run(node):

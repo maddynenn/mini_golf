@@ -6,23 +6,9 @@ Needs only the driver running.
     python3 ~/mini_golf/scripts/run_startup.py
 """
 import _paths  # noqa: F401  (makes mini_golf importable)
-import rclpy
-import hello_helpers.hello_misc as hm
 
-from mini_golf.manipulation.startup import run
-
-
-class StartupTest(hm.HelloNode):
-    """Run only the startup part, for testing."""
-
-    def __init__(self):
-        hm.HelloNode.__init__(self)
-
-    def main(self):
-        hm.HelloNode.main(self, 'startup_test', 'startup_test', wait_for_first_pointcloud=False)
-        run(self)
-        rclpy.shutdown()
-
+from mini_golf.manipulation import startup
+from mini_golf.ros_utils import run_node
 
 if __name__ == '__main__':
-    StartupTest().main()
+    run_node('startup_test', startup.run)

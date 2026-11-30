@@ -21,6 +21,7 @@ floor or carpet.
 The hole is NOT detected: its location is predetermined from the map (CLAUDE.md),
 so find_hole() just returns the HOLE constant.
 """
+import os
 import time
 
 import numpy as np
@@ -35,6 +36,8 @@ from cv_bridge import CvBridge
 import cv2
 import tf2_geometry_msgs  # registers do_transform for PointStamped
 from tf2_geometry_msgs import do_transform_point
+
+from mini_golf import paths
 
 # --- Frames / topics ---
 # The ball is reported in the map frame, the same frame Nav2 goals use
@@ -83,12 +86,6 @@ SIZE_RATIO_MAX = 2.0
 MIN_BALL_HEIGHT = -0.08    # m
 MAX_BALL_HEIGHT = 0.12     # m
 DEPTH_PATCH = 5            # NxN patch for a robust (median) depth reading
-
-# --- Hole: one fixed spot in FLOOR_FRAME (map, m) ---
-# Placeholder in the open area of the WVH map near where the robot has been
-# tested. Set it to where the real hole is: in RViz use "Publish Point" on it and
-# read `ros2 topic echo /clicked_point --once`.
-HOLE = (25.0, 14.0)
 
 _bridge = CvBridge()
 
@@ -186,9 +183,17 @@ def find_ball(node):
     return None
 
 
-def find_hole(node):
-    """Return the predetermined hole (x, y) in FLOOR_FRAME (not detected)."""
-    return HOLE
+def save_debug_images(node):
+    """Save what the head camera sees now, and its white mask, to output/debug/."""
+    if node.latest_color is None:
+        node.get_logger().error('No color frame to save. Is the camera running? '
+                                '(ros2 launch stretch_core d435i_low_resolution.launch.py)')
+        return
+    bgr = _bridge.imgmsg_to_cv2(node.latest_color, desired_encoding='bgr8')
+    os.makedirs(paths.DEBUG_DIR, exist_ok=True)
+    cv2.imwrite(os.path.join(paths.DEBUG_DIR, 'debug_color.png'), bgr)
+    cv2.imwrite(os.path.join(paths.DEBUG_DIR, 'debug_mask.png'), white_mask(bgr))
+    node.get_logger().info(f'Saved debug_color.png and debug_mask.png to {paths.DEBUG_DIR}')
 
 
 # --- helpers ---------------------------------------------------------------

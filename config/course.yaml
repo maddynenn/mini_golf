@@ -1,0 +1,11 @@
+# The course: where things are on the map (map frame, metres).
+#
+# To read a point's coordinates: in RViz click "Publish Point", click the spot, then
+#   ros2 topic echo /clicked_point --once
+
+# The hole. Placeholder in the open area of the WVH map near where the robot has
+# been tested: set it to where the real hole is.
+hole: [25.0, 14.0]
+
+# If the ball isn't found, play.py assumes it is this far straight ahead of the robot (m).
+fallback_ball_distance: 1.5

@@ -15,12 +15,12 @@ from geometry_msgs.msg import Twist
 import hello_helpers.hello_misc as hm
 
 from mini_golf.navigation import goal as go_to_goal   # Nav2 goals in the map frame
+from mini_golf.navigation.base import stop_base
 
 STOP_DISTANCE = 0.6     # m, how far from the ball to stop (tune with the arm's reach)
 
 
 def setup(node):
-    node.cmd_vel = node.create_publisher(Twist, '/stretch/cmd_vel', 10)
     go_to_goal.setup(node)
 
 
@@ -116,28 +116,9 @@ def drive_to(node, goal_xy, stop_dist, timeout=60.0):
             # Roughly facing it: drive forward, correcting the heading as we go
             cmd.linear.x = min(0.2, 0.5 * (dist - stop_dist) + 0.05)
             cmd.angular.z = 1.5 * heading_err
-        node.cmd_vel.publish(cmd)
+        node.nav_cmd_vel.publish(cmd)
         time.sleep(0.05)
     else:
         node.get_logger().warn('drive_to timed out')
 
     stop_base(node)
-
-
-def stop_base(node):
-    """Keep sending stop commands until the base has really stopped."""
-    for _ in range(20):                      # about 1 second of stop messages
-        node.cmd_vel.publish(Twist())
-        time.sleep(0.05)
-
-    (px, py, pa), _ = node.get_robot_floor_pose_xya()
-    start = time.time()
-    while time.time() - start < 10.0:
-        node.cmd_vel.publish(Twist())
-        time.sleep(0.3)
-        (x, y, a), _ = node.get_robot_floor_pose_xya()
-        if math.hypot(x - px, y - py) < 0.002 and abs(a - pa) < 0.002:
-            node.get_logger().info('Base stopped')
-            return
-        px, py, pa = x, y, a
-    node.get_logger().warn('Base still moving after 10 s!')
