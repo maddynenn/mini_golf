@@ -1,7 +1,7 @@
 """Final approach: the velocity command that moves the robot the last few cm.
 
 No ROS here, so it can be unit tested (tests/test_final_approach.py).
-go_to_goal.py calls command() in a loop with the robot's map-frame pose.
+goal.py calls command() in a loop with the robot's map-frame pose.
 
 The robot drives straight to the goal point (backwards if the goal is behind
 it), turning in place first if it is pointing the wrong way, then turns in
@@ -10,7 +10,7 @@ place to the goal yaw.
 import math
 
 # Tolerances the final approach aims for. They are tighter than the ±5 cm / ±3°
-# requirement (checked in go_to_goal.py) so a small AMCL update doesn't push the
+# requirement (checked in goal.py) so a small AMCL update doesn't push the
 # result outside it.
 POS_TOL = 0.02                   # m
 YAW_TOL = math.radians(1.5)      # rad

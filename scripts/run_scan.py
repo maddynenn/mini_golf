@@ -7,14 +7,14 @@ Needs the navigation launch and the head camera running; stow the arm first.
 """
 import _paths  # noqa: F401  (makes mini_golf importable)
 
-from mini_golf.game import shot
+from mini_golf.navigation import goal
 from mini_golf.perception import ball_detector, ball_search
 from mini_golf.ros_utils import run_node
 
 
 def scan(node):
     ball_detector.setup(node)
-    shot.setup(node)
+    goal.setup(node)
     ball = ball_search.scan_for_ball(node)
     if ball is None:
         node.get_logger().error('Ball not found')

@@ -1,26 +1,23 @@
 #!/usr/bin/env python3
-r"""Detection-only test. No driving, no swinging.
+"""Detection-only test. No driving, no swinging.
 
 Tilts the head down, saves what the camera sees (and the white-threshold mask)
-as PNG files, then runs find_ball() a few times and prints the (x, y) it reports.
+to output/debug/, then runs find_ball() a few times and prints the (x, y) it
+reports in the map frame.
 
-Run with the sim up:
-    ros2 launch stretch_simulation stretch_mujoco_driver.launch.py \
-        mode:=navigation use_cameras:=true use_robocasa:=false
-    source ~/ament_ws/install/setup.bash
-    python3 ~/mini_golf/organization/detection_test.py
+Needs the head camera (ros2 launch stretch_core d435i_low_resolution.launch.py)
+and the navigation launch (the ball is reported in the map frame):
 
-If the GUI image viewers are flaky in WSL, just open the saved PNGs from Windows:
-    \\wsl.localhost\Ubuntu-22.04\home\confi\mini_golf\organization\debug_color.png
-    \\wsl.localhost\Ubuntu-22.04\home\confi\mini_golf\organization\debug_mask.png
+    python3 ~/mini_golf/scripts/run_detection.py
 
 What good output looks like:
-    - debug_color.png shows the white golf ball somewhere in the frame.
-    - debug_mask.png shows the ball as a white blob on a black background
-      (the mask is the white threshold; if the ball is missing/partial, lower
-       WHITE_LOWER's V or raise WHITE_UPPER's S in detection.py; other white
-       things showing up is OK -- the size and floor-height checks reject them).
-    - find_ball -> (~0.8, ~0.0), matching the ball's spot in scene.xml.
+    - output/debug/debug_color.png shows the white golf ball somewhere in the frame.
+    - output/debug/debug_mask.png shows the ball as a white blob on a black
+      background (the mask is the white threshold; if the ball is missing/partial,
+      lower WHITE_LOWER's V or raise WHITE_UPPER's S in perception/ball_detector.py;
+      other white things showing up is OK -- the size and floor-height checks
+      reject them).
+    - find_ball -> the ball's map position, steady across the five readings.
 """
 import time
 
@@ -42,7 +39,7 @@ def detect(node):
         node.get_logger().info(f'[{i}] find_ball -> {ball}')
         time.sleep(1.0)
 
-    node.get_logger().info('Done. Ball should read about (0.8, 0.0) in odom.')
+    node.get_logger().info('Done. The readings should match where the ball really is (map frame).')
 
 
 if __name__ == '__main__':

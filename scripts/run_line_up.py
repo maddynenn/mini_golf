@@ -4,15 +4,15 @@ routine and no swing.
 
 Needs the navigation launch running (start pose set in RViz) and the head camera:
 
-    python3 ~/mini_golf/organization/line_up.py
+    python3 ~/mini_golf/scripts/run_line_up.py
 
 Skip detection and use a ball position you give (map frame, m), e.g. one read
 with RViz "Publish Point":
 
-    python3 ~/mini_golf/organization/line_up.py --ball 28.5 10.8
+    python3 ~/mini_golf/scripts/run_line_up.py --ball 28.5 10.8
 
-The hole is detection.HOLE; the robot stops moving.SHOT_DISTANCE behind the ball
-on the hole -> ball line (see moving.line_up_with_ball).
+The hole is set in config/course.yaml; the robot stops game/shot.py's
+SHOT_DISTANCE behind the ball on the hole -> ball line (see shot.line_up_with_ball).
 """
 import argparse
 import math
@@ -20,12 +20,13 @@ import math
 import _paths  # noqa: F401  (makes mini_golf importable)
 
 from mini_golf.game import course, shot
+from mini_golf.navigation import goal
 from mini_golf.perception import ball_detector, ball_search
 from mini_golf.ros_utils import run_node
 
 
 def line_up(node, given_ball=None):
-    shot.setup(node)
+    goal.setup(node)
     log = node.get_logger()
 
     if given_ball is not None:
@@ -44,7 +45,7 @@ def line_up(node, given_ball=None):
     hole = course.HOLE
     ok = shot.line_up_with_ball(node, ball, hole)
 
-    pose = shot.robot_map_pose(node)
+    pose = goal.map_pose(node)
     if pose is not None:
         x, y, yaw = pose
         to_hole = math.atan2(hole[1] - y, hole[0] - x)

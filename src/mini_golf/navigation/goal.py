@@ -1,15 +1,13 @@
-#!/usr/bin/env python3
 """Drive the robot to (x, y, yaw) in the map frame: Nav2, then a precise final approach.
 
-Needs mini_golf_nav.launch.py running and the start pose set in RViz.
+Needs launch/mini_golf_nav.launch.py running and the start pose set in RViz.
+From the command line use scripts/go_to_goal.py; from code (node is a running
+HelloNode):
 
-    python3 ~/mini_golf/navigation/go_to_goal.py X Y YAW     (m, m, rad)
-
-From other code (node is a running hm.HelloNode):
-
-    import go_to_goal
-    go_to_goal.setup(node)
-    ok = go_to_goal.go_to(node, x, y, yaw)
+    from mini_golf.navigation import goal
+    goal.setup(node)
+    ok = goal.go_to(node, x, y, yaw)
+    pose = goal.map_pose(node)       # robot (x, y, yaw) in the map frame, or None
 
 1. Nav2 (Regulated Pure Pursuit) plans a path and follows it to within its
    goal tolerance (0.15 m / 0.25 rad, config/nav2_params.yaml), avoiding
@@ -19,6 +17,9 @@ From other code (node is a running hm.HelloNode):
    something is in the way (gives up after BLOCKED_TIMEOUT).
 3. If the robot then isn't within POS_REQ / YAW_REQ (e.g. AMCL corrected its
    estimate), the final approach is repeated, up to MAX_ATTEMPTS times.
+
+Steps 2-3 are currently switched off (USE_FINAL_APPROACH = False): go_to()
+stops after Nav2.
 """
 import math
 import time

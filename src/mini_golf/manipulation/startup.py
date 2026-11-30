@@ -1,15 +1,11 @@
-#!/usr/bin/env python3
-"""Startup: everything main.py does before detection.
+"""Startup: get the robot and club ready before looking for the ball.
 
     home -> stow -> initial swing position -> gripper outward -> open the claw
     for 2 s -> close it -> raise the arm to the top -> gripper to the front
     -> another ~85 deg inward so the club is inside
 
-Run it on its own to test just this part (driver running, nothing else needed):
-
-    python3 ~/mini_golf/organization/startup.py
-
-main.py calls startup.run(node).
+game/play.py calls run(node). Test it on its own with scripts/run_startup.py
+(only the driver needs to be running).
 """
 from mini_golf.manipulation import swing
 from mini_golf.manipulation.arm import WRIST_YAW_OUT, move

@@ -1,20 +1,16 @@
-#!/usr/bin/env python3
-"""Scan: look around the room with the head camera until the ball is found.
+"""Ball search: look around the room with the head camera until the ball is found.
 
-detection.find_ball() only sees what the camera is pointed at right now.
+ball_detector.find_ball() only sees what the camera is pointed at right now.
 scan_for_ball() sweeps the head through a grid of pan/tilt poses (pan covers
 about 310 degrees, three tilts cover near, mid and far floor), calling
 find_ball() at each one. A hit is confirmed on a couple more frames before it
 is trusted. If the whole sweep finds nothing, the base turns 90 degrees (to
 cover the head's blind spot) and sweeps again.
 
-Test it on its own (driver + camera running, robot stowed):
+Test it on its own with scripts/run_scan.py. From other code (after
+ball_detector.setup(node) and navigation.goal.setup(node)):
 
-    python3 ~/mini_golf/organization/scan.py
-
-From other code (after detection.setup(node) and moving.setup(node)):
-
-    ball = scan.scan_for_ball(node)   # (x, y) in ball_detector.FLOOR_FRAME, or None
+    ball = ball_search.scan_for_ball(node)   # (x, y) in ball_detector.FLOOR_FRAME, or None
 
 The head is left pointing at the ball.
 """

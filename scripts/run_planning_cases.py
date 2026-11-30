@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Run a set of path-planning cases on the WVH map and check the results.
 
-Needs plan_only.launch.py running (no robot or simulator).
+Needs launch/plan_only.launch.py running (no robot or simulator).
 
-    python3 ~/mini_golf/navigation/tests/run_planning_tests.py [CASE_NAME ...]
+    python3 ~/mini_golf/scripts/run_planning_cases.py [CASE_NAME ...]
 
-Saves one picture per case to navigation/tests/planning_results/<name>.png and
+Saves one picture per case to output/planning/<name>.png and
 prints a PASS/FAIL/INFO table. Poses are map frame (m, m, rad); obstacles are
 (x, y, radius) not on the map, seen by a fake lidar at the start pose.
 

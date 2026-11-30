@@ -1,9 +1,9 @@
 """Nav2 path planning only, on the WVH map: no robot, no simulator, nothing moves.
 
-    ros2 launch ~/mini_golf/navigation/tests/plan_only.launch.py [use_rviz:=true]
+    ros2 launch ~/mini_golf/launch/plan_only.launch.py [use_rviz:=true]
 
-Then ask for paths with plan_path.py or run_planning_tests.py. With
-use_rviz:=true, RViz opens (tests/plan_only.rviz) for
+Then ask for paths with scripts/plan_path.py or scripts/run_planning_cases.py.
+With use_rviz:=true, RViz opens (config/rviz/plan_only.rviz) for
 plan_path.py --interactive: set the start and goal by clicking. Do not run this
 at the same time as mini_golf_nav.launch.py (both publish /map and TF).
 

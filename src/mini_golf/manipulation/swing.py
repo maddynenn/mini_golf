@@ -1,8 +1,6 @@
-#!/usr/bin/env python3
-"""Swing: hit the ball with the Stretch's wrist/gripper.
+"""Swing: hit the ball with the club held in the Stretch's gripper.
 
-Pulled out of backswing() in mini-golf1.py and split into stages so each one
-can be tuned on its own:
+The swing is split into stages so each one can be tuned on its own:
 
     get_ready()       extend the arm, rotate the club out, then lower to swing height
     backswing()       rotate the gripper back to one side (wrist yaw)
@@ -12,24 +10,24 @@ can be tuned on its own:
 The swing only uses joint_wrist_yaw (side to side). Wrist pitch (up/down) is
 not moved.
 
-The functions take the node as their first argument so main.py (or any other
-HelloNode) can call them. Run this file on its own to test just the swing,
-with the robot already parked next to the ball:
-
-    python3 ~/mini_golf/organization/swing.py
+The functions take a running HelloNode as their first argument. Test the swing
+on its own with scripts/run_swing.py, with the robot already parked next to the
+ball. Arm moves go through manipulation/arm.py, which keeps clear of the basket.
 """
 import time
 
 from mini_golf.manipulation.arm import SETTLE_TIME, WRIST_YAW_OUT, move
 
-# --- Tunables (start from the values in mini-golf1.py) ---
-HOME_LIFT = 0.6             # m, joint_lift home height (from mini-golf1.py)
+# --- Tunables ---
+HOME_LIFT = 0.6             # m, joint_lift home height
 INCH = 0.0254               # m
 LIFT_HEIGHT = HOME_LIFT - 2 * INCH  # m, 2 in below home = 0.5492
 ARM_EXTENSION = 0.2         # m, wrist_extension
 BACKSWING_YAW = -1.57       # rad, joint_wrist_yaw at the top of the backswing
 IMPACT_YAW = 1.0            # rad, joint_wrist_yaw at the end of the swing (past center = follow-through)
-DOWNSWING_DURATION = 0.5    # s, shorter = harder hit (if your hello_helpers supports it)
+DOWNSWING_DURATION = 0.5    # s, shorter = harder hit. The installed hello_helpers'
+                            # move_to_pose() has no duration argument, so for now the
+                            # downswing falls back to the default speed (see arm.move)
 
 
 def get_ready(node, extend_first=True):
@@ -64,7 +62,7 @@ def downswing(node):
 def follow_through(node):
     # Center the wrist before anything else moves.
     move(node, {'joint_wrist_yaw': 0.0})
-    # TODO: stow the robot here if moving.py needs the arm out of the way
+    # TODO: stow the robot here if lining up the next shot needs the arm out of the way
 
 
 def swing(node):

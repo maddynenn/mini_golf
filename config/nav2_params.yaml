@@ -131,11 +131,11 @@ controller_server:
     general_goal_checker:
       stateful: True
       plugin: "nav2_controller::SimpleGoalChecker"
-      xy_goal_tolerance: 0.15   # starter: 0.25. Final approach (go_to_goal.py) does the rest.
+      xy_goal_tolerance: 0.15   # starter: 0.25. Final approach (navigation/goal.py) does the rest.
       yaw_goal_tolerance: 0.25
     # Regulated Pure Pursuit (replaces the starter's DWB controller): follows the
     # planned path smoothly, slowing on tight turns and near obstacles. It only
-    # needs to get within the goal checker tolerance; go_to_goal.py's final
+    # needs to get within the goal checker tolerance; navigation/goal.py's final
     # approach does the last few centimetres.
     FollowPath:
       plugin: "nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController"

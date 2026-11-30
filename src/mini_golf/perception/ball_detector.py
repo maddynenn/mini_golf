@@ -1,5 +1,8 @@
-#!/usr/bin/env python3
-"""Detection: find the ball with the robot's head camera.
+"""Ball detection: find the white golf ball with the robot's head camera.
+
+    setup(node)              subscribe to the camera, tilt the head down
+    find_ball(node)          ball (x, y) in FLOOR_FRAME from the latest frames, or None
+    save_debug_images(node)  write the current frame + white mask to output/debug/
 
 Uses the head D435i camera (same topic names in sim and on the real robot):
     RGB:        /camera/color/image_raw        (bgr8)
@@ -11,21 +14,20 @@ colour (HSV: low saturation, high brightness) + shape, gets its pixel,
 reads the depth there, deprojects to a 3D point in the camera frame (pushed back
 by one ball radius so it is the ball's centre, not its front surface), and
 transforms it into FLOOR_FRAME -- the same frame get_robot_floor_pose_xya()
-returns -- so moving.py can drive to it.
+returns -- so game/shot.py can line up behind it.
 
 White is a weak cue on its own (walls, paper, tape, glare are white too), so each
 candidate blob must also (1) have an apparent size that matches a 42.67 mm ball
 at the measured depth, and (2) sit on the floor. Works best on a dark/coloured
 floor or carpet.
 
-The hole is NOT detected: its location is predetermined from the map (CLAUDE.md),
-so find_hole() just returns the HOLE constant.
+Test it on its own with scripts/run_detection.py. The hole is not detected: it
+is set in config/course.yaml.
 """
 import os
 import time
 
 import numpy as np
-import rclpy
 from rclpy.time import Time
 from rclpy.duration import Duration
 from rclpy.qos import qos_profile_sensor_data
@@ -34,14 +36,13 @@ from sensor_msgs.msg import Image, CameraInfo
 from geometry_msgs.msg import PointStamped
 from cv_bridge import CvBridge
 import cv2
-import tf2_geometry_msgs  # registers do_transform for PointStamped
 from tf2_geometry_msgs import do_transform_point
 
 from mini_golf import paths
 
 # --- Frames / topics ---
 # The ball is reported in the map frame, the same frame Nav2 goals use
-# (navigation/go_to_goal.py), so its (x, y) can be sent straight to go_to().
+# (navigation/goal.py), so its (x, y) can be sent straight to go_to().
 # Needs the navigation launch running (AMCL publishes map -> odom).
 FLOOR_FRAME = 'map'
 COLOR_TOPIC = '/camera/color/image_raw'
@@ -55,7 +56,7 @@ ALIGNED_DEPTH_TOPIC = '/camera/aligned_depth_to_color/image_raw'
 ALIGNED_DEPTH_INFO_TOPIC = '/camera/color/camera_info'
 
 # --- Head pose used to look at the floor ahead of the robot ---
-HEAD_TILT = -0.8            # rad, look down (CLAUDE.md)
+HEAD_TILT = -0.8            # rad, look down at the floor ahead
 HEAD_PAN = 0.0             # rad, look forward (+x)
 
 # --- White-ball thresholds (HSV; OpenCV S and V are 0-255) ---
@@ -246,7 +247,7 @@ def _find_ball_blobs(node, bgr):
 
 
 def white_mask(bgr):
-    """Binary mask of white-ish pixels (also used by detection_test.py)."""
+    """Binary mask of white-ish pixels (also saved by save_debug_images)."""
     hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
     mask = cv2.inRange(hsv, WHITE_LOWER, WHITE_UPPER)
     # Small kernels: a golf ball can be only a few pixels across, and a big

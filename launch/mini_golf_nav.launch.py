@@ -1,9 +1,11 @@
 """Stretch driver + lidar + AMCL localization + Nav2 (Regulated Pure Pursuit) + RViz.
 
-    ros2 launch ~/mini_golf/navigation/launch/mini_golf_nav.launch.py
+    ros2 launch ~/mini_golf/launch/mini_golf_nav.launch.py
 
 Then set the robot's starting pose in RViz ("2D Pose Estimate") and send goals
-with go_to_goal.py.
+with scripts/go_to_goal.py, or run scripts/play.py.
+
+Maps come from assets/maps/ and the Nav2 params from config/nav2_params.yaml.
 
 Based on parcs_stretch_nav2_WVH (navigation.launch.py, bringup_launch.py and
 navigation_launch.py), copied here so mini_golf does not depend on that repo

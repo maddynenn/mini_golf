@@ -8,13 +8,14 @@ import math
 
 from mini_golf.game import course, shot
 from mini_golf.manipulation import startup, swing
+from mini_golf.navigation import goal
 from mini_golf.perception import ball_detector, ball_search
 
 
 def play_hole(node):
     log = node.get_logger()
     ball_detector.setup(node)
-    shot.setup(node)
+    goal.setup(node)
 
     startup.run(node)       # home, stow, claw open/close, arm up, gripper to the front
 
@@ -24,7 +25,7 @@ def play_hole(node):
     log.info(f'Detection result: ball = {ball}')
     hole = course.HOLE
     if ball is None:
-        x0, y0, a0 = shot.robot_map_pose(node)
+        x0, y0, a0 = goal.map_pose(node)
         d = course.FALLBACK_BALL_DISTANCE
         ball = (x0 + d * math.cos(a0), y0 + d * math.sin(a0))
         log.info(f'No ball detected, assuming it is at ({ball[0]:.2f}, {ball[1]:.2f})')
