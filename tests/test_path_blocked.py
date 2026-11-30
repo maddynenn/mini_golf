@@ -1,16 +1,13 @@
-"""Tests for go_to_goal.path_blocked() with a fake scan and TF.
+"""Tests for navigation.goal.path_blocked() with a fake scan and TF.
 
 Needs the ROS environment (source ~/ament_ws/install/setup.bash).
 """
 import math
-import os
-import sys
 from types import SimpleNamespace
 
 import pytest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-go_to_goal = pytest.importorskip('go_to_goal')
+go_to_goal = pytest.importorskip('mini_golf.navigation.goal')
 
 LIDAR_YAW = 3.1416  # Stretch URDF joint_laser: the lidar is mounted facing backwards
 LIDAR_X = 0.004

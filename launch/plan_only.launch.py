@@ -17,6 +17,7 @@ The lidar (base_link->laser) is placed as in the Stretch 3 URDF so fake scans
 from plan_path.py are seen exactly as real ones would be.
 """
 import os
+import sys
 import tempfile
 
 import yaml
@@ -25,12 +26,13 @@ from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
-TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
-NAV_DIR = os.path.dirname(TESTS_DIR)
-WVH_MAP = os.path.join(NAV_DIR, 'maps', 'WVH_edit.yaml')
-KEEPOUT_MAP = os.path.join(NAV_DIR, 'maps', 'WVH_keepout.yaml')
-PARAMS = os.path.join(NAV_DIR, 'config', 'nav2_params.yaml')
-RVIZ_CONFIG = os.path.join(TESTS_DIR, 'plan_only.rviz')
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src'))
+from mini_golf import paths  # noqa: E402
+
+WVH_MAP = paths.WVH_MAP
+KEEPOUT_MAP = paths.WVH_KEEPOUT_MAP
+PARAMS = paths.NAV2_PARAMS
+RVIZ_CONFIG = paths.PLAN_ONLY_RVIZ
 
 
 def without_depth_camera(params_file):

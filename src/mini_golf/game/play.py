@@ -11,14 +11,14 @@ import rclpy
 from cv_bridge import CvBridge
 import hello_helpers.hello_misc as hm
 
-import detection
-import moving
-import scan
-import startup
-import swing
+from mini_golf import paths
+from mini_golf.game import shot as moving
+from mini_golf.manipulation import startup, swing
+from mini_golf.perception import ball_detector as detection
+from mini_golf.perception import ball_search as scan
 
 GOAL_DISTANCE = 1.5   # m, fallback ball position (straight ahead) until detection works
-OUT_DIR = os.path.dirname(os.path.abspath(__file__))   # where debug_color/mask.png go
+OUT_DIR = paths.DEBUG_DIR   # where debug_color/mask.png go
 _bridge = CvBridge()
 
 def save_debug_images(node):
@@ -28,6 +28,7 @@ def save_debug_images(node):
                                 '(ros2 launch stretch_core d435i_low_resolution.launch.py)')
         return
     bgr = _bridge.imgmsg_to_cv2(node.latest_color, desired_encoding='bgr8')
+    os.makedirs(OUT_DIR, exist_ok=True)
     cv2.imwrite(os.path.join(OUT_DIR, 'debug_color.png'), bgr)
     cv2.imwrite(os.path.join(OUT_DIR, 'debug_mask.png'), detection.white_mask(bgr))
     node.get_logger().info(f'Saved debug_color.png and debug_mask.png to {OUT_DIR}')
@@ -66,8 +67,3 @@ class MiniGolf(hm.HelloNode):
         (x, y, a), _ = self.get_robot_floor_pose_xya()
         self.get_logger().info(f'Shot done. Now at ({x:.2f}, {y:.2f}), angle {a:.2f}')
         rclpy.shutdown()
-
-
-if __name__ == '__main__':
-    node = MiniGolf()
-    node.main()

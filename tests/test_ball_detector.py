@@ -13,7 +13,7 @@ import pytest
 
 cv2 = pytest.importorskip('cv2')
 cv_bridge = pytest.importorskip('cv_bridge')
-detection = pytest.importorskip('detection')
+detection = pytest.importorskip('mini_golf.perception.ball_detector')
 from geometry_msgs.msg import TransformStamped  # noqa: E402
 
 W, H = 424, 240

@@ -16,6 +16,7 @@ on the robot. Differences from the starter:
     the parcs_stretch_nav2 package from the starter repo, see sim_params()).
 """
 import os
+import sys
 import tempfile
 
 import yaml
@@ -26,11 +27,13 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
-NAV_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-WVH_MAP = os.path.join(NAV_DIR, 'maps', 'WVH_edit.yaml')
-SIM_MAP = os.path.join(NAV_DIR, 'maps', 'sim_open_world_table.yaml')
-KEEPOUT_MAP = os.path.join(NAV_DIR, 'maps', 'WVH_keepout.yaml')
-PARAMS = os.path.join(NAV_DIR, 'config', 'nav2_params.yaml')
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src'))
+from mini_golf import paths  # noqa: E402
+
+WVH_MAP = paths.WVH_MAP
+SIM_MAP = paths.SIM_MAP
+KEEPOUT_MAP = paths.WVH_KEEPOUT_MAP
+PARAMS = paths.NAV2_PARAMS
 
 # Nav2 node name -> package, as in the starter's navigation_launch.py.
 NAV2_NODES = {

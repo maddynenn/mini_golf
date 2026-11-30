@@ -8,10 +8,10 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-detection = pytest.importorskip('detection')
-moving = pytest.importorskip('moving')
-scan = pytest.importorskip('scan')
-swing = pytest.importorskip('swing')
+detection = pytest.importorskip('mini_golf.perception.ball_detector')
+moving = pytest.importorskip('mini_golf.game.shot')
+scan = pytest.importorskip('mini_golf.perception.ball_search')
+swing = pytest.importorskip('mini_golf.manipulation.swing')
 
 
 def quiet_node():

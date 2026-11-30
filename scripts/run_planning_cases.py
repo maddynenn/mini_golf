@@ -22,9 +22,10 @@ What each expectation checks:
 import os
 import sys
 
+import _paths  # noqa: F401  (makes mini_golf importable)
 import rclpy
 
-import plan_path
+from mini_golf.devtools import planning as plan_path
 
 # Blocking row across the south corridor (walls at x ~19.0 and ~22.5 at y 10.5):
 # r = 0.2 circles every 0.3 m, so there is no gap.

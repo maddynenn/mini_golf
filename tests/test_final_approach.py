@@ -1,18 +1,15 @@
 """Tests for final_approach.command() against a simple simulated robot.
 
-    cd ~/mini_golf/navigation && python3 -m pytest tests
+    cd ~/mini_golf && python3 -m pytest
 """
 import math
-import os
 import random
-import sys
 
 import pytest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import final_approach as fa  # noqa: E402
+from mini_golf.navigation import final_approach as fa
 
-DT = 0.05  # s, go_to_goal.py's control period
+DT = 0.05  # s, navigation/goal.py's control period
 
 
 def run(start, goal, speed_scale=1.0, noise=0.0, max_time=60.0):

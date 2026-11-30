@@ -21,12 +21,11 @@ The head is left pointing at the ball.
 import math
 import time
 
-import rclpy
 from geometry_msgs.msg import Twist
 import hello_helpers.hello_misc as hm
 
-import detection
-import moving
+from mini_golf.game import shot as moving
+from mini_golf.perception import ball_detector as detection
 
 # --- Head sweep ---
 PAN_MIN, PAN_MAX = -3.9, 1.5   # rad, joint_head_pan limits (stretch_description URDF)
@@ -145,26 +144,3 @@ def _turn_base(node, angle, timeout=30.0):
         node.cmd_vel.publish(cmd)
         time.sleep(0.05)
     moving.stop_base(node)   # must fully stop before switching back to position mode
-
-
-class ScanTest(hm.HelloNode):
-    """Scan for the ball and print where it is."""
-
-    def __init__(self):
-        hm.HelloNode.__init__(self)
-
-    def main(self):
-        hm.HelloNode.main(self, 'scan_test', 'scan_test', wait_for_first_pointcloud=False)
-        detection.setup(self)
-        moving.setup(self)
-        ball = scan_for_ball(self)
-        if ball is None:
-            self.get_logger().error('Ball not found')
-        else:
-            self.get_logger().info(f'Ball found at ({ball[0]:.2f}, {ball[1]:.2f}) '
-                                   f'in {detection.FLOOR_FRAME}')
-        rclpy.shutdown()
-
-
-if __name__ == '__main__':
-    ScanTest().main()

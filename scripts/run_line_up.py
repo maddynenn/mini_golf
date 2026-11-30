@@ -17,13 +17,14 @@ on the hole -> ball line (see moving.line_up_with_ball).
 import argparse
 import math
 
+import _paths  # noqa: F401  (makes mini_golf importable)
 import rclpy
 import hello_helpers.hello_misc as hm
 
-import detection
-import moving
-import scan
-from main import save_debug_images
+from mini_golf.game import shot as moving
+from mini_golf.game.play import save_debug_images
+from mini_golf.perception import ball_detector as detection
+from mini_golf.perception import ball_search as scan
 
 
 class LineUpTest(hm.HelloNode):

@@ -25,14 +25,16 @@ What good output looks like:
 import os
 import time
 
+import _paths  # noqa: F401  (makes mini_golf importable)
 import cv2
 import rclpy
 from cv_bridge import CvBridge
 import hello_helpers.hello_misc as hm
 
-import detection
+from mini_golf import paths
+from mini_golf.perception import ball_detector as detection
 
-OUT_DIR = os.path.dirname(os.path.abspath(__file__))
+OUT_DIR = paths.DEBUG_DIR
 _bridge = CvBridge()
 
 
@@ -49,6 +51,7 @@ class DetectionTest(hm.HelloNode):
         if self.latest_color is not None:
             bgr = _bridge.imgmsg_to_cv2(self.latest_color, desired_encoding='bgr8')
             mask = detection.white_mask(bgr)
+            os.makedirs(OUT_DIR, exist_ok=True)
             cv2.imwrite(os.path.join(OUT_DIR, 'debug_color.png'), bgr)
             cv2.imwrite(os.path.join(OUT_DIR, 'debug_mask.png'), mask)
             self.get_logger().info(f'Saved debug_color.png and debug_mask.png to {OUT_DIR}')

@@ -21,11 +21,8 @@ From other code (node is a running hm.HelloNode):
    estimate), the final approach is repeated, up to MAX_ATTEMPTS times.
 """
 import math
-import sys
 import time
 
-import rclpy
-import hello_helpers.hello_misc as hm
 from action_msgs.msg import GoalStatus
 from geometry_msgs.msg import PoseStamped, Twist
 from nav2_msgs.action import NavigateToPose
@@ -34,7 +31,7 @@ from rclpy.qos import qos_profile_sensor_data
 from rclpy.time import Time
 from sensor_msgs.msg import LaserScan
 
-import final_approach
+from mini_golf.navigation import final_approach
 
 POS_REQ = 0.05                 # m, required accuracy (relative to AMCL's estimate)
 YAW_REQ = math.radians(3)      # rad
@@ -231,20 +228,3 @@ def wait_for(future, timeout):
             return None
         time.sleep(0.05)
     return future.result()
-
-
-class GoToGoal(hm.HelloNode):
-    def main(self, x, y, yaw):
-        hm.HelloNode.main(self, 'go_to_goal', 'go_to_goal', wait_for_first_pointcloud=False)
-        setup(self)
-        ok = go_to(self, x, y, yaw)
-        self.get_logger().info('Reached goal' if ok else 'FAILED to reach goal')
-        rclpy.shutdown()
-        return ok
-
-
-if __name__ == '__main__':
-    if len(sys.argv) != 4:
-        sys.exit('usage: go_to_goal.py X Y YAW   (map frame: m, m, rad)')
-    x, y, yaw = (float(a) for a in sys.argv[1:])
-    sys.exit(0 if GoToGoal().main(x, y, yaw) else 1)

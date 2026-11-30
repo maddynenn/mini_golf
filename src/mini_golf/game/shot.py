@@ -9,15 +9,12 @@ still needs writing. Nav2 (see the parcs_stretch_nav2_WVH starter code) is
 another option for longer moves.
 """
 import math
-import os
-import sys
 import time
 
 from geometry_msgs.msg import Twist
 import hello_helpers.hello_misc as hm
 
-sys.path.insert(0, os.path.expanduser('~/mini_golf/navigation'))
-import go_to_goal   # Nav2 goals in the map frame (same frame as detection.FLOOR_FRAME)
+from mini_golf.navigation import goal as go_to_goal   # Nav2 goals in the map frame
 
 STOP_DISTANCE = 0.6     # m, how far from the ball to stop (tune with the arm's reach)
 

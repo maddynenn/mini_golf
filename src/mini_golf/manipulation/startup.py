@@ -11,10 +11,7 @@ Run it on its own to test just this part (driver running, nothing else needed):
 
 main.py calls startup.run(node).
 """
-import rclpy
-import hello_helpers.hello_misc as hm
-
-import swing
+from mini_golf.manipulation import swing
 
 GRIPPER_OPEN = 0.4        # rad, joint_gripper_finger_left (bigger = wider; ~0.6 is fully open)
 GRIPPER_CLOSED = 0.0      # rad, fingers together without squeezing (negative squeezes)
@@ -58,19 +55,3 @@ def run(node):
     node.stow_the_robot()
     startup_routine(node)
     node.get_logger().info('Startup: done')
-
-
-class StartupTest(hm.HelloNode):
-    """Run only the startup part, for testing."""
-
-    def __init__(self):
-        hm.HelloNode.__init__(self)
-
-    def main(self):
-        hm.HelloNode.main(self, 'startup_test', 'startup_test', wait_for_first_pointcloud=False)
-        run(self)
-        rclpy.shutdown()
-
-
-if __name__ == '__main__':
-    StartupTest().main()

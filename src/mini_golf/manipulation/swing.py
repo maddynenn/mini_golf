@@ -20,8 +20,6 @@ with the robot already parked next to the ball:
 """
 import time
 
-import hello_helpers.hello_misc as hm
-
 # --- Tunables (start from the values in mini-golf1.py) ---
 HOME_LIFT = 0.6             # m, joint_lift home height (from mini-golf1.py)
 INCH = 0.0254               # m
@@ -110,20 +108,3 @@ def swing(node):
     backswing(node)
     downswing(node)
     follow_through(node)
-
-
-class SwingTest(hm.HelloNode):
-    """Run only the swing, for tuning."""
-
-    def __init__(self):
-        hm.HelloNode.__init__(self)
-
-    def main(self):
-        hm.HelloNode.main(self, 'swing_test', 'swing_test', wait_for_first_pointcloud=False)
-        swing(self)
-        self.get_logger().info('Swing done')
-
-
-if __name__ == '__main__':
-    node = SwingTest()
-    node.main()

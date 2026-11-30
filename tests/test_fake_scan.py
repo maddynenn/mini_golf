@@ -1,15 +1,12 @@
-"""Tests for plan_path.fake_scan(): the fake lidar sees obstacles where they are.
+"""Tests for devtools.planning.fake_scan(): the fake lidar sees obstacles where they are.
 
 Needs the ROS environment (source ~/ament_ws/install/setup.bash).
 """
 import math
-import os
-import sys
 
 import pytest
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # plan_path.py is in tests/
-plan_path = pytest.importorskip('plan_path')
+plan_path = pytest.importorskip('mini_golf.devtools.planning')
 from builtin_interfaces.msg import Time  # noqa: E402
 
 
