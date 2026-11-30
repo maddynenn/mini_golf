@@ -4,6 +4,9 @@ Worked out from this file's location, so the code runs from any clone
 location, not only ~/mini_golf.
 """
 import os
+import tempfile
+
+import yaml
 
 SRC_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPO_ROOT = os.path.dirname(SRC_DIR)
@@ -21,3 +24,19 @@ SIM_MAP = os.path.join(MAPS_DIR, 'sim_open_world_table.yaml')
 OUTPUT_DIR = os.path.join(REPO_ROOT, 'output')
 DEBUG_DIR = os.path.join(OUTPUT_DIR, 'debug')          # camera debug images
 PLANNING_DIR = os.path.join(OUTPUT_DIR, 'planning')    # path-planning pictures
+
+
+def rewrite_params(params_file, edit, prefix):
+    """Copy of a Nav2 params file with edit(params) applied, written to a temp file.
+
+    edit gets the loaded YAML (a dict) and changes it in place. Returns the new
+    file's path (in /tmp, named prefix*.yaml). Used by the launch files to
+    adjust config/nav2_params.yaml without keeping a second copy of it.
+    """
+    with open(params_file) as f:
+        params = yaml.safe_load(f)
+    edit(params)
+    out = tempfile.NamedTemporaryFile('w', prefix=prefix, suffix='.yaml', delete=False)
+    with out:
+        yaml.safe_dump(params, out, sort_keys=False)
+    return out.name

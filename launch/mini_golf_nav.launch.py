@@ -17,9 +17,7 @@ on the robot. Differences from the starter:
 """
 import os
 import sys
-import tempfile
 
-import yaml
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
@@ -59,8 +57,10 @@ def sim_params(params_file):
     near-perfect odometry, a much slower base, and no depth camera, and the WVH
     keepout zones don't apply to the simulator's map.
     """
-    with open(params_file) as f:
-        params = yaml.safe_load(f)
+    return paths.rewrite_params(params_file, _sim_changes, 'mini_golf_nav2_sim_')
+
+
+def _sim_changes(params):
     amcl = params['amcl']['ros__parameters']
     amcl['scan_topic'] = '/scan_filtered'
     amcl['initial_pose'] = {'x': 0.0, 'y': 0.0, 'z': 0.0, 'yaw': 0.0}
@@ -76,11 +76,6 @@ def sim_params(params_file):
         costmap.pop('filters', None)
         costmap.pop('keepout_filter', None)
         costmap['obstacle_layer']['scan']['topic'] = '/scan_filtered'
-    out = tempfile.NamedTemporaryFile('w', prefix='mini_golf_nav2_sim_', suffix='.yaml',
-                                      delete=False)
-    with out:
-        yaml.safe_dump(params, out, sort_keys=False)
-    return out.name
 
 
 def launch_setup(context):

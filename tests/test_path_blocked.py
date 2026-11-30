@@ -8,15 +8,13 @@ from types import SimpleNamespace
 import pytest
 
 go_to_goal = pytest.importorskip('mini_golf.navigation.goal')
-
-LIDAR_YAW = 3.1416  # Stretch URDF joint_laser: the lidar is mounted facing backwards
-LIDAR_X = 0.004
+from mini_golf.robot_specs import LIDAR_X, LIDAR_YAW, LIDAR_Z  # noqa: E402  (lidar faces backwards)
 
 
 class FakeBuffer:
     def lookup_transform(self, target, source, time):
         q = SimpleNamespace(x=0.0, y=0.0, z=math.sin(LIDAR_YAW / 2), w=math.cos(LIDAR_YAW / 2))
-        tr = SimpleNamespace(x=LIDAR_X, y=0.0, z=0.1664)
+        tr = SimpleNamespace(x=LIDAR_X, y=0.0, z=LIDAR_Z)
         return SimpleNamespace(transform=SimpleNamespace(translation=tr, rotation=q))
 
 

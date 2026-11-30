@@ -32,6 +32,7 @@ from rclpy.time import Time
 from sensor_msgs.msg import LaserScan
 
 from mini_golf.navigation import final_approach
+from mini_golf.ros_utils import set_quaternion_yaw, wait_for, yaw_from_quaternion
 
 POS_REQ = 0.05                 # m, required accuracy (relative to AMCL's estimate)
 YAW_REQ = math.radians(3)      # rad
@@ -113,8 +114,7 @@ def nav2_go_to(node, goal):
     msg.pose.header.frame_id = 'map'
     msg.pose.header.stamp = node.get_clock().now().to_msg()
     msg.pose.pose.position.x, msg.pose.pose.position.y = goal[0], goal[1]
-    msg.pose.pose.orientation.z = math.sin(goal[2] / 2)
-    msg.pose.pose.orientation.w = math.cos(goal[2] / 2)
+    set_quaternion_yaw(msg.pose.pose.orientation, goal[2])
 
     log.info(f'Nav2: going to ({goal[0]:.2f}, {goal[1]:.2f}, {goal[2]:.2f})')
     goal_handle = wait_for(node.nav_client.send_goal_async(msg), 10.0)
@@ -176,8 +176,7 @@ def map_pose(node):
     if age > POSE_MAX_AGE:
         node.get_logger().error(f'Robot pose is {age:.1f} s old')
         return None
-    q = t.transform.rotation
-    yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
+    yaw = yaw_from_quaternion(t.transform.rotation)
     return t.transform.translation.x, t.transform.translation.y, yaw
 
 
@@ -192,8 +191,7 @@ def path_blocked(node, v):
     except Exception as e:
         node.get_logger().warn(f'No base_link -> {scan.header.frame_id} transform: {e}')
         return True
-    q = t.transform.rotation
-    lidar_yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
+    lidar_yaw = yaw_from_quaternion(t.transform.rotation)
     lx, ly = t.transform.translation.x, t.transform.translation.y
     direction = 1.0 if v > 0 else -1.0
     for i, r in enumerate(scan.ranges):
@@ -218,13 +216,3 @@ def stop(node, duration=1.0):
     while time.time() < end:
         publish(node, 0.0, 0.0)
         time.sleep(1.0 / RATE)
-
-
-def wait_for(future, timeout):
-    """Wait for a future completed by the HelloNode's executor thread."""
-    end = time.time() + timeout
-    while not future.done():
-        if time.time() > end:
-            return None
-        time.sleep(0.05)
-    return future.result()

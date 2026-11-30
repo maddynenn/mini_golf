@@ -7,6 +7,7 @@ import math
 import pytest
 
 plan_path = pytest.importorskip('mini_golf.devtools.planning')
+from mini_golf.robot_specs import LIDAR_X, LIDAR_YAW  # noqa: E402
 from builtin_interfaces.msg import Time  # noqa: E402
 
 
@@ -14,8 +15,8 @@ def hit_points(start, obstacles):
     """Map-frame points the fake scan reports, using the scan's own conventions."""
     scan = plan_path.fake_scan(start, obstacles, Time())
     x, y, yaw = start
-    lx, ly = x + plan_path.LIDAR_X * math.cos(yaw), y + plan_path.LIDAR_X * math.sin(yaw)
-    lyaw = yaw + plan_path.LIDAR_YAW
+    lx, ly = x + LIDAR_X * math.cos(yaw), y + LIDAR_X * math.sin(yaw)
+    lyaw = yaw + LIDAR_YAW
     return [(lx + r * math.cos(lyaw + scan.angle_min + i * scan.angle_increment),
              ly + r * math.sin(lyaw + scan.angle_min + i * scan.angle_increment))
             for i, r in enumerate(scan.ranges) if math.isfinite(r)]

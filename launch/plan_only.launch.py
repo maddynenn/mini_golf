@@ -18,9 +18,7 @@ from plan_path.py are seen exactly as real ones would be.
 """
 import os
 import sys
-import tempfile
 
-import yaml
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.substitutions import LaunchConfiguration
@@ -28,6 +26,7 @@ from launch_ros.actions import Node
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src'))
 from mini_golf import paths  # noqa: E402
+from mini_golf.robot_specs import LIDAR_X, LIDAR_YAW, LIDAR_Z  # noqa: E402
 
 WVH_MAP = paths.WVH_MAP
 KEEPOUT_MAP = paths.WVH_KEEPOUT_MAP
@@ -37,17 +36,12 @@ RVIZ_CONFIG = paths.PLAN_ONLY_RVIZ
 
 def without_depth_camera(params_file):
     """Copy of the params with the depth-camera voxel layer removed (temp file)."""
-    with open(params_file) as f:
-        params = yaml.safe_load(f)
-    for name in ('local_costmap', 'global_costmap'):
-        costmap = params[name][name]['ros__parameters']
-        costmap['plugins'] = [p for p in costmap['plugins'] if p != 'stvl_layer']
-        costmap.pop('stvl_layer', None)
-    out = tempfile.NamedTemporaryFile('w', prefix='mini_golf_plan_only_', suffix='.yaml',
-                                      delete=False)
-    with out:
-        yaml.safe_dump(params, out, sort_keys=False)
-    return out.name
+    def remove_voxel_layer(params):
+        for name in ('local_costmap', 'global_costmap'):
+            costmap = params[name][name]['ros__parameters']
+            costmap['plugins'] = [p for p in costmap['plugins'] if p != 'stvl_layer']
+            costmap.pop('stvl_layer', None)
+    return paths.rewrite_params(params_file, remove_voxel_layer, 'mini_golf_plan_only_')
 
 
 def launch_setup(context):
@@ -73,7 +67,7 @@ def launch_setup(context):
         Node(package='tf2_ros', executable='static_transform_publisher', name='map_to_odom',
              arguments=['--frame-id', 'map', '--child-frame-id', 'odom']),
         Node(package='tf2_ros', executable='static_transform_publisher', name='base_to_laser',
-             arguments=['--x', '0.004', '--z', '0.1664', '--yaw', '3.1416',
+             arguments=['--x', str(LIDAR_X), '--z', str(LIDAR_Z), '--yaw', str(LIDAR_YAW),
                         '--frame-id', 'base_link', '--child-frame-id', 'laser']),
     ]
     if LaunchConfiguration('use_rviz').perform(context) == 'true':

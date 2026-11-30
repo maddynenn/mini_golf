@@ -45,12 +45,12 @@ from tf2_ros import StaticTransformBroadcaster
 from visualization_msgs.msg import Marker, MarkerArray
 
 from mini_golf import paths
+from mini_golf.robot_specs import LIDAR_X, LIDAR_YAW, ROBOT_RADIUS
+from mini_golf.ros_utils import set_quaternion_yaw, wait_for, yaw_from_quaternion
 
 RESULTS_DIR = paths.PLANNING_DIR
 
-LIDAR_X, LIDAR_YAW = 0.004, 3.1416   # base_link -> laser, as in plan_only.launch.py
 OBSTACLE_MAX_RANGE = 1.5             # m, global costmap obstacle_layer.scan.obstacle_max_range
-ROBOT_RADIUS = 0.27                  # m, costmap robot_radius
 INSCRIBED, LETHAL = 99, 100          # costmap values (OccupancyGrid scale) = collision
 COSTMAP_UPDATE_PERIOD = 1.2          # s, a bit over the global costmap's 1 Hz update
 COSTMAP_TIMEOUT = 10.0               # s, max wait for added obstacles to appear
@@ -82,7 +82,7 @@ class PlanTester(Node):
         t.header.stamp = self.get_clock().now().to_msg()
         t.header.frame_id, t.child_frame_id = 'odom', 'base_link'
         t.transform.translation.x, t.transform.translation.y = x, y
-        t.transform.rotation.z, t.transform.rotation.w = math.sin(yaw / 2), math.cos(yaw / 2)
+        set_quaternion_yaw(t.transform.rotation, yaw)
         self.tf_pub.sendTransform(t)
 
     def publish_scan(self):
@@ -120,17 +120,8 @@ def pose_msg(node, pose):
     p.header.frame_id = 'map'
     p.header.stamp = node.get_clock().now().to_msg()
     p.pose.position.x, p.pose.position.y = pose[0], pose[1]
-    p.pose.orientation.z, p.pose.orientation.w = math.sin(pose[2] / 2), math.cos(pose[2] / 2)
+    set_quaternion_yaw(p.pose.orientation, pose[2])
     return p
-
-
-def wait_for(future, timeout):
-    end = time.time() + timeout
-    while not future.done():
-        if time.time() > end:
-            return None
-        time.sleep(0.05)
-    return future.result()
 
 
 def cost_at(costmap, x, y):
@@ -293,16 +284,12 @@ def save_png(result, filename, title=''):
     plt.close(fig)
 
 
-def yaw_from(q):
-    return math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
-
-
 def marker(mid, kind, x, y, colour, scale, yaw=0.0, text=''):
     m = Marker()
     m.header.frame_id = 'map'
     m.ns, m.id, m.type, m.action = 'plan_path', mid, kind, Marker.ADD
     m.pose.position.x, m.pose.position.y = float(x), float(y)
-    m.pose.orientation.z, m.pose.orientation.w = math.sin(yaw / 2), math.cos(yaw / 2)
+    set_quaternion_yaw(m.pose.orientation, yaw)
     m.scale.x, m.scale.y, m.scale.z = scale
     m.color.r, m.color.g, m.color.b, m.color.a = colour
     m.text = text
@@ -344,12 +331,12 @@ def interactive(node, obstacles):
 
     def on_start(msg):
         p = msg.pose.pose
-        state['start'] = (p.position.x, p.position.y, yaw_from(p.orientation))
+        state['start'] = (p.position.x, p.position.y, yaw_from_quaternion(p.orientation))
         changed.set()
 
     def on_goal(msg):
         p = msg.pose
-        state['goal'] = (p.position.x, p.position.y, yaw_from(p.orientation))
+        state['goal'] = (p.position.x, p.position.y, yaw_from_quaternion(p.orientation))
         changed.set()
 
     def on_click(msg):

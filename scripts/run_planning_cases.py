@@ -26,6 +26,7 @@ import _paths  # noqa: F401  (makes mini_golf importable)
 import rclpy
 
 from mini_golf.devtools import planning as plan_path
+from mini_golf.robot_specs import ROBOT_RADIUS
 
 # Blocking row across the south corridor (walls at x ~19.0 and ~22.5 at y 10.5):
 # r = 0.2 circles every 0.3 m, so there is no gap.
@@ -66,7 +67,7 @@ def check(result, expect):
     found = result['found']
     reaches = found and result['end_gap'] <= GOAL_TOL
     safe = found and result['max_cost'] < plan_path.INSCRIBED
-    clear = found and result.get('obstacle_clearance', 99.0) >= plan_path.ROBOT_RADIUS - CELL
+    clear = found and result.get('obstacle_clearance', 99.0) >= ROBOT_RADIUS - CELL
     if expect == 'report':
         return 'INFO', 'look at the picture'
     if expect == 'not_reach':
