@@ -1,83 +1,194 @@
 # mini_golf
 
-A Stretch 3 robot that plays a modified game of mini golf. It homes itself and
-gets its club ready. It then looks around with its head camera until it finds
-the white golf ball. Next it drives (Nav2, on the WVH map) to the spot behind
-the ball, facing the hole. Finally it swings the club with its wrist.
+A Stretch 3 robot that plays mini golf. It homes itself and gets its club ready,
+looks around with its head camera until it finds the white golf ball, drives to
+the spot beside the ball facing the hole, and swings the club with its wrist.
 
-## Playing a shot
+This page is how to run it. Commands assume the repo is at `~/mini_golf` on the
+robot's computer.
 
-Every terminal needs `source ~/ament_ws/install/setup.bash` first.
+---
+
+## 1. Before you start
+
+**Every terminal** needs this first:
 
 ```bash
-# T1: driver, lidar, localization (AMCL), Nav2, RViz
+source ~/ament_ws/install/setup.bash
+```
+
+**Every session** (after power-on, or if another program was using the robot):
+
+```bash
+stretch_free_robot_process.py     # free the hardware from any other process
+stretch_robot_home.py             # home the joints (needed after every power-on)
+stretch_robot_stow.py             # stow the arm
+```
+
+**On the robot:** the club is in the gripper, the run-stop button is within reach,
+and the area around the robot is clear (it doesn't see anything lower than its
+lidar, 17 cm up, except the ball).
+
+---
+
+## 2. Pick a mode
+
+Set in `config/course.yaml`:
+
+| | Test mode (`use_map: false`, the default) | Real course (`use_map: true`) |
+|---|---|---|
+| When | Any room, when the robot isn't in the mapped WVH area | On the WVH map |
+| Where the hole is | `hole_from_start: [ahead, left]`: metres from where the robot is when `play.py` starts (negative left = right) | `hole: [x, y]` on the map, set by clicking it in RViz (step 3b) |
+| How it drives | Wheel odometry, straight lines, around the ball | Nav2 path planning on the map |
+| Localization | Not needed | Must set the pose in RViz and pass the check |
+
+Test mode: place the robot, place the hole, measure from the robot to the hole with
+a tape measure, and put that in `hole_from_start`. For example `[3.0, 0.5]` is 3 m
+straight ahead and 0.5 m to the left.
+
+---
+
+## 3. Run a shot
+
+Use three terminals (T1, T2, T3), each sourced as above.
+
+### T1: navigation (leave it running)
+
+```bash
 ros2 launch ~/mini_golf/launch/mini_golf_nav.launch.py
+```
 
-# T2: head camera (needed to find the ball)
+This starts the driver, the lidar, localization, Nav2 and RViz. **Don't also start
+`stretch_driver.launch.py`.** Wait for `Managed nodes are active` to appear twice
+(about 10–20 s).
+
+If you're over SSH without the robot's screen, add `use_rviz:=false` (or
+`export DISPLAY=:1` first): if RViz can't open a window, the whole launch shuts down.
+
+### T2: head camera (leave it running)
+
+```bash
 ros2 launch stretch_core d435i_low_resolution.launch.py
+```
 
-# RViz: "2D Pose Estimate" -> click where the robot is, drag the way it faces.
-# Check the laser scan lines up with the map walls.
+Check both are working (in T3):
 
-# T3: play
+```bash
+ros2 topic hz /scan_filtered            # lidar: about 7–10 Hz
+ros2 topic hz /camera/color/image_raw   # camera: about 15 Hz
+```
+
+Ctrl-C each after a few lines. If either shows nothing, see **Troubleshooting**.
+
+### 3b. Real course only: localize and set the hole
+
+Skip this in test mode.
+
+1. In RViz click **2D Pose Estimate**, click where the robot really is on the map
+   and drag the way it faces. The red laser points should land on the map's walls.
+2. Check it (T3), and repeat step 1 until it says `LOCALIZED`:
+   ```bash
+   python3 ~/mini_golf/scripts/check_localization.py
+   ```
+3. Set the hole: run this, then click the hole in RViz with **Publish Point**:
+   ```bash
+   python3 ~/mini_golf/scripts/set_hole.py --once
+   ```
+
+### T3: play
+
+```bash
 python3 ~/mini_golf/scripts/play.py
 ```
 
-Don't also start `stretch_driver.launch.py`: the navigation launch already starts
-the driver. Check the camera is up with `ros2 topic list | grep camera`.
+What happens, in order:
 
-The hole position is set in `config/course.yaml`. To read a point's coordinates,
-use RViz "Publish Point" and run `ros2 topic echo /clicked_point --once`.
+1. **Startup** (about 1 min): home, stow, initial swing position, gripper out,
+   claw opens 2 s and closes, arm up to the top, club rotated inside.
+2. **Find the ball**: the head sweeps through 3 tilts at each pan angle. If it finds
+   nothing, the base turns 90° and it sweeps again. Pictures of what it saw are
+   saved to `output/debug/debug_color.png` and `debug_mask.png`.
+3. **Line up**: drives so it faces the hole with the ball about 0.95 m off its
+   **right** side, where the club head passes. It goes around the ball on the way.
+4. **Swing**: arm out, club out, lowered to 1 inch above the floor, back, through.
 
-## Testing one part at a time
+To stop at any time: **press the run-stop**, or Ctrl-C in T3.
 
-All of these need T1 (the navigation launch). The ones that look for the
-ball also need T2 (the camera).
+---
+
+## 4. Testing one part at a time
+
+All of these need T1 running. The ones that look for the ball also need T2.
 
 | Command | What it does |
 |---|---|
-| `python3 ~/mini_golf/scripts/run_startup.py` | Home, stow, claw open/close, arm up, club inside (only the driver is needed) |
+| `python3 ~/mini_golf/scripts/run_startup.py` | Only the startup routine (home, stow, claw, arm up, club inside) |
 | `python3 ~/mini_golf/scripts/run_detection.py` | Tilt the head down, save what the camera sees to `output/debug/`, print the ball position 5 times |
 | `python3 ~/mini_golf/scripts/run_scan.py` | Look around (and turn the base) until the ball is found |
-| `python3 ~/mini_golf/scripts/run_line_up.py [--ball X Y]` | Find the ball (or use the one given, map frame) and drive behind it facing the hole; no swing |
-| `python3 ~/mini_golf/scripts/run_swing.py` | Only the swing, robot already next to the ball (only the driver is needed) |
-| `python3 ~/mini_golf/scripts/go_to_goal.py X Y YAW` | Drive to a map pose (m, m, rad); exit code 0 = reached |
+| `python3 ~/mini_golf/scripts/run_line_up.py` | Find the ball and line up beside it; **no swing**. Add `--ball X Y` to skip finding it |
+| `python3 ~/mini_golf/scripts/run_swing.py` | Only the swing, with the robot already next to the ball |
+| `python3 ~/mini_golf/scripts/check_localization.py` | Real course: does the lidar scan line up with the map? |
+| `python3 ~/mini_golf/scripts/set_hole.py [--once]` | Real course: save each RViz "Publish Point" click as the hole |
+| `python3 ~/mini_golf/scripts/go_to_goal.py X Y YAW` | Real course: drive to a map pose with Nav2 (m, m, rad) |
+
+`run_detection.py` and `run_scan.py` print positions in the map frame. In test
+mode those numbers are only meaningful relative to each other.
 
 Without the robot:
 
 | Command | What it does |
 |---|---|
-| `cd ~/mini_golf && python3 -m pytest` | Unit tests (after sourcing ROS) |
+| `cd ~/mini_golf && python3 -m pytest -q -p no:anyio` | Unit tests (`-p no:anyio` is needed on this robot: a user-installed `anyio` package breaks the system pytest) |
 | `ros2 launch ~/mini_golf/launch/plan_only.launch.py [use_rviz:=true]` | Nav2 planner only, on the WVH map |
-| `python3 ~/mini_golf/scripts/plan_path.py SX SY SYAW GX GY GYAW [--obstacle X Y R]` | Plan one path and save a picture to `output/planning/` (or `--interactive` in RViz) |
+| `python3 ~/mini_golf/scripts/plan_path.py SX SY SYAW GX GY GYAW` | Plan one path and save a picture to `output/planning/` |
 | `python3 ~/mini_golf/scripts/run_planning_cases.py` | A set of planning cases with PASS/FAIL checks |
 
-## Layout
+---
+
+## 5. Settings you might change
+
+| What | Where |
+|---|---|
+| Test or real mode, hole position | `config/course.yaml` |
+| Club length (24 in), club height (16 in), gap under the club (1 in) | `CLUB_REACH`, `CLUB_DROP`, `CLUB_CLEARANCE` in `src/mini_golf/robot_specs.py` |
+| Swing angles and arm extension | top of `src/mini_golf/manipulation/swing.py` |
+| Claw open time and angles, startup arm moves | top of `src/mini_golf/manipulation/startup.py` |
+| Ball colour threshold (white) | `WHITE_LOWER` / `WHITE_UPPER` in `src/mini_golf/perception/ball_detector.py` |
+| Test-mode driving speed, how far to keep from the ball | top of `src/mini_golf/navigation/odom_drive.py` |
+| Nav2 speed and tolerances | `config/nav2_params.yaml` |
+
+---
+
+## 6. Troubleshooting
+
+| What you see | What to do |
+|---|---|
+| Camera: `xioctl(UVCIOC_CTRL_QUERY) failed ... Connection timed out`, or `device ... d435 is NOT found` | The head camera dropped off USB. `lsusb \| grep 435` should list it. If not: power the robot fully off and on; if it keeps happening, reseat the head camera cable. |
+| `play.py`: `timed out waiting for camera frames`, then the scan finds nothing | Same as above: T2 isn't getting frames. |
+| T1 starts, but stays stuck at "Activating planner_server" and logs `"map" ... does not exist` | No lidar scans: `ros2 topic hz /scan` shows nothing. Check that the lidar on the base is spinning; power-cycle the robot if not. |
+| T1 shuts everything down right after starting, with `rviz2 ... process has died` | RViz couldn't open a window: use `use_rviz:=false`, or `export DISPLAY=:1`. |
+| Real course: robot drives confidently to the wrong place, or past the ball | Not localized. Set **2D Pose Estimate** again and rerun `check_localization.py`. |
+| Nav2: `collision ahead` / `failed to make progress`, robot wanders | Restart T1 after any change to `config/nav2_params.yaml`. |
+| Lines up on something that isn't the ball | Look at `output/debug/debug_color.png`. Other white things on the floor can be mistaken for the ball; move them away. |
+| `Clamped {'joint_lift': 0.33} -> 0.4` during startup | Normal: the arm stays above the basket until it's out for the swing. |
+
+---
+
+## 7. Where things are
 
 ```
-src/mini_golf/        the code (a Python package; nothing runs on import)
-  perception/         ball_detector.py (find the ball in a camera frame),
-                      ball_search.py (sweep the head / turn the base until it's found)
-  navigation/         goal.py (Nav2 goals), final_approach.py, base.py (small direct base moves)
-  manipulation/       arm.py (moves that avoid the basket), startup.py, swing.py
-  game/               course.py (hole position), shot.py (where to stand), play.py (the full shot)
-  devtools/           planning.py (path planning without the robot)
-  paths.py, ros_utils.py, robot_specs.py   shared helpers
-scripts/              everything you run by hand (thin wrappers around src/)
+scripts/              everything you run by hand
+src/mini_golf/        the code
+  perception/         finding the ball (ball_detector.py, ball_search.py)
+  navigation/         driving: Nav2 goals (goal.py), test-mode driving (odom_drive.py),
+                      telling Nav2 where the ball is (ball_obstacle.py), localization check
+  manipulation/       startup.py, swing.py, arm.py (keeps the arm off the basket)
+  game/               course.py (hole), shot.py (where to stand), play.py (the full shot)
+  robot_specs.py      measurements of the robot and the club
 launch/               ROS launch files
-config/               nav2_params.yaml, course.yaml, rviz/
-assets/maps/          WVH map, keepout zones, simulator map
-tests/                pytest unit tests
-docs/                 navigation.md, path_planning.md, robot_testing.md
+config/               course.yaml, nav2_params.yaml, rviz/
+assets/maps/          WVH map and keepout zones
+tests/                unit tests
+docs/                 navigation.md, path_planning.md, robot_testing.md (more detail)
 output/               debug images and planning pictures (not in git)
-archive/              early prototypes, kept for reference
 ```
-
-The scripts find `src/` on their own, so nothing needs to be installed and the
-repo can live anywhere. The commands above assume `~/mini_golf`.
-
-## More
-
-- [docs/navigation.md](docs/navigation.md): how driving to a pose works, the Nav2 setup, tuning
-- [docs/path_planning.md](docs/path_planning.md): testing path planning without a robot
-- [docs/robot_testing.md](docs/robot_testing.md): step-by-step checks on the robot

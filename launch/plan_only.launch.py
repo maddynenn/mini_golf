@@ -34,19 +34,18 @@ PARAMS = paths.NAV2_PARAMS
 RVIZ_CONFIG = paths.PLAN_ONLY_RVIZ
 
 
-def without_depth_camera(params_file):
-    """Copy of the params with the depth-camera voxel layer removed (temp file)."""
-    def remove_voxel_layer(params):
-        for name in ('local_costmap', 'global_costmap'):
-            costmap = params[name][name]['ros__parameters']
-            costmap['plugins'] = [p for p in costmap['plugins'] if p != 'stvl_layer']
-            costmap.pop('stvl_layer', None)
-    return paths.rewrite_params(params_file, remove_voxel_layer, 'mini_golf_plan_only_')
+def _raw_scan(params):
+    for name in ('local_costmap', 'global_costmap'):
+        params[name][name]['ros__parameters']['obstacle_layer']['scan']['topic'] = '/scan'
 
 
 def launch_setup(context):
     map_file = LaunchConfiguration('map').perform(context)
-    params_file = without_depth_camera(LaunchConfiguration('params_file').perform(context))
+    params_file = paths.without_depth_camera(LaunchConfiguration('params_file').perform(context),
+                                             'mini_golf_plan_only_')
+    # The fake lidar (devtools/planning.py) publishes straight to /scan, with no
+    # laser filter running, so the costmaps read /scan here.
+    params_file = paths.rewrite_params(params_file, _raw_scan, 'mini_golf_plan_only_scan_')
     nodes = ['map_server', 'keepout_mask_server', 'costmap_filter_info_server', 'planner_server']
     actions = [
         Node(package='nav2_map_server', executable='map_server', name='map_server',

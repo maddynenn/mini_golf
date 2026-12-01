@@ -18,11 +18,15 @@ MIN_LIFT = 0.4              # m, lowest joint_lift that clears the basket (TODO:
 MIN_WRIST_PITCH = -1.57     # rad, lowest joint_wrist_pitch at the swing height (TODO: measure)
 
 
-def clamp_to_limits(node, pose):
-    """Keep the arm out of the basket. Logs a warning if anything gets clamped."""
+def clamp_to_limits(node, pose, min_lift=MIN_LIFT):
+    """Keep the arm out of the basket. Logs a warning if anything gets clamped.
+
+    min_lift: the lowest joint_lift allowed. The swing passes a lower value,
+    since by then the arm is extended and the club points away from the robot.
+    """
     safe = dict(pose)
-    if 'joint_lift' in safe and safe['joint_lift'] < MIN_LIFT:
-        safe['joint_lift'] = MIN_LIFT
+    if 'joint_lift' in safe and safe['joint_lift'] < min_lift:
+        safe['joint_lift'] = min_lift
     if 'joint_wrist_pitch' in safe and safe['joint_wrist_pitch'] < MIN_WRIST_PITCH:
         safe['joint_wrist_pitch'] = MIN_WRIST_PITCH
     if safe != pose:
@@ -30,9 +34,9 @@ def clamp_to_limits(node, pose):
     return safe
 
 
-def move(node, pose, wait=SETTLE_TIME, duration=None):
+def move(node, pose, wait=SETTLE_TIME, duration=None, min_lift=MIN_LIFT):
     """Blocking move, then pause. duration speeds up/slows down the move if supported."""
-    pose = clamp_to_limits(node, pose)
+    pose = clamp_to_limits(node, pose, min_lift)
     node.get_logger().info(f'Moving: {pose}')
     if duration is None:
         node.move_to_pose(pose, blocking=True)

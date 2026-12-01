@@ -192,8 +192,11 @@ def save_debug_images(node):
         return
     bgr = _bridge.imgmsg_to_cv2(node.latest_color, desired_encoding='bgr8')
     os.makedirs(paths.DEBUG_DIR, exist_ok=True)
-    cv2.imwrite(os.path.join(paths.DEBUG_DIR, 'debug_color.png'), bgr)
-    cv2.imwrite(os.path.join(paths.DEBUG_DIR, 'debug_mask.png'), white_mask(bgr))
+    # The head camera is mounted on its side, so raw frames come out turned 90 deg
+    # counterclockwise. Turn the saved pictures upright (detection uses the raw frame).
+    upright = cv2.rotate(bgr, cv2.ROTATE_90_CLOCKWISE)
+    cv2.imwrite(os.path.join(paths.DEBUG_DIR, 'debug_color.png'), upright)
+    cv2.imwrite(os.path.join(paths.DEBUG_DIR, 'debug_mask.png'), white_mask(upright))
     node.get_logger().info(f'Saved debug_color.png and debug_mask.png to {paths.DEBUG_DIR}')
 
 
@@ -257,8 +260,16 @@ def white_mask(bgr):
     return mask
 
 
+# At least this fraction of the depth patch must be valid. Parts of the robot
+# itself (gripper, club, labels) are often closer than the D435i's ~0.3 m minimum
+# range, so they have no depth: the few valid pixels around them are the floor
+# behind, which made a white robot part look like a ball on the floor.
+MIN_VALID_DEPTH_FRACTION = 0.5
+
+
 def _depth_at(depth, u, v, r=DEPTH_PATCH // 2):
-    """Median depth (metres) over a (2r+1)^2 patch at (u, v); None if no valid reading.
+    """Median depth (metres) over a (2r+1)^2 patch at (u, v); None if too few
+    pixels in the patch have a valid reading (see MIN_VALID_DEPTH_FRACTION).
 
     Handles both sim (float32 metres) and real robot (uint16 millimetres).
     """
@@ -271,7 +282,7 @@ def _depth_at(depth, u, v, r=DEPTH_PATCH // 2):
         patch = patch / 1000.0          # uint16 millimetres -> metres
 
     valid = patch[np.isfinite(patch) & (patch > 0.05) & (patch < 10.0)]
-    if valid.size == 0:
+    if valid.size == 0 or valid.size < MIN_VALID_DEPTH_FRACTION * patch.size:
         return None
     return float(np.median(valid))
 

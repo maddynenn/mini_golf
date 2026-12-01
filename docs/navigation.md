@@ -50,7 +50,13 @@ pose = goal.map_pose(node)        # (x, y, yaw) in the map frame, or None
 ```
 
 Launch options: `map:=<yaml>`, `params_file:=<yaml>`, `use_rviz:=false`,
-`use_sim:=true` (MuJoCo simulator, see below).
+`use_sim:=true` (MuJoCo simulator, see below), `use_depth_camera:=true`.
+
+The head depth camera's obstacle layer is **off by default**: with the club in the
+gripper, the camera sees the club beside the robot and marks it as an obstacle
+under the robot, so Nav2 aborts with "collision ahead". Only the lidar (0.17 m up)
+marks obstacles then, plus the golf ball (`navigation/ball_obstacle.py`). Use
+`use_depth_camera:=true` only with the arm stowed and no club.
 
 ## Files
 

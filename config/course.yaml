@@ -1,11 +1,24 @@
-# The course: where things are on the map (map frame, metres).
+# The course: where things are (metres).
 #
+# use_map: true  = the real course. Positions are in the map frame; the robot must
+#                  be localized (scripts/check_localization.py) and drives with Nav2.
+# use_map: false = test mode, for a room that doesn't match the map. No map or
+#                  localization: the ball is found in the odom frame, the hole is
+#                  hole_from_start, and the robot drives on wheel odometry.
+use_map: false
+
+# Test mode only: the hole measured from where the robot is when play.py starts:
+# [metres straight ahead, metres to the left (negative = right)].
+hole_from_start: [3.0, 0.0]
+
+# Real course (use_map: true):
 # To read a point's coordinates: in RViz click "Publish Point", click the spot, then
 #   ros2 topic echo /clicked_point --once
 
-# The hole. Placeholder in the open area of the WVH map near where the robot has
-# been tested: set it to where the real hole is.
-hole: [25.0, 14.0]
+# The hole. Easiest way to set it: run
+#   python3 ~/mini_golf/scripts/set_hole.py
+# and click the hole in RViz with "Publish Point"; that rewrites this line.
+hole: [25.274, 9.553]
 
 # If the ball isn't found, play.py assumes it is this far straight ahead of the robot (m).
 fallback_ball_distance: 1.5

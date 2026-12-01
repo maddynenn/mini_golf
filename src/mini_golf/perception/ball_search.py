@@ -33,7 +33,9 @@ FRAME_TIMEOUT = 3.0            # s to wait for a fresh camera frame
 
 # --- Confirming a hit (rejects one-frame false positives) ---
 CONFIRM_FRAMES = 3             # frames looked at in total, including the first hit
-CONFIRM_HITS = 2               # how many of them must agree
+CONFIRM_HITS = 3               # how many of them must agree. All of them: with 2 of 3 a
+                               # view holding the ball and a false blob (a robot part) let
+                               # the false one win the vote and the robot lined up on it
 CONFIRM_DIST = 0.15            # m, hits further apart than this don't agree
 
 # --- Base turn when the sweep finds nothing ---

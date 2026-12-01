@@ -14,6 +14,11 @@ on the robot. Differences from the starter:
     topic the Stretch driver listens on (commented out in the starter).
   * Params: config/nav2_params.yaml (Regulated Pure Pursuit, see that file).
   * No joystick teleop and no SLAM option.
+  * The head depth camera's obstacle layer is off by default
+    (use_depth_camera:=false): with the club in the gripper the camera always
+    sees the club next to the robot, marks it as an obstacle under the robot,
+    and Nav2 aborts with "collision ahead". The lidar still marks obstacles.
+    Turn it back on (use_depth_camera:=true) only with the arm stowed and no club.
   * use_sim:=true runs against the MuJoCo simulator instead (testing only; needs
     the parcs_stretch_nav2 package from the starter repo, see sim_params()).
 """
@@ -85,6 +90,8 @@ def launch_setup(context):
     use_rviz = LaunchConfiguration('use_rviz').perform(context) == 'true'
     map_file = LaunchConfiguration('map').perform(context)
     params_file = LaunchConfiguration('params_file').perform(context)
+    if LaunchConfiguration('use_depth_camera').perform(context) != 'true':
+        params_file = paths.without_depth_camera(params_file, 'mini_golf_nav2_')
 
     actions = []
     if use_sim:
@@ -142,6 +149,9 @@ def generate_launch_description():
         DeclareLaunchArgument('params_file', default_value=PARAMS,
                               description='Nav2 params file'),
         DeclareLaunchArgument('use_rviz', default_value='true', choices=['true', 'false']),
+        DeclareLaunchArgument('use_depth_camera', default_value='false', choices=['true', 'false'],
+                              description='mark obstacles from the head depth camera too '
+                                          '(only with no club in the gripper)'),
         DeclareLaunchArgument('use_sim', default_value='false', choices=['true', 'false'],
                               description='Run against the MuJoCo simulator (testing only)'),
         DeclareLaunchArgument('use_mujoco_viewer', default_value='false',

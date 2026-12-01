@@ -184,9 +184,27 @@ local_costmap:
       obstacle_layer:
         plugin: "nav2_costmap_2d::ObstacleLayer"
         enabled: True
-        observation_sources: scan
+        observation_sources: scan ball
+        # The golf ball: far too low for the lidar (0.17 m up) or the camera cloud
+        # (min_obstacle_height 0.2), so the game publishes its detected position here
+        # (navigation/ball_obstacle.py) and Nav2 keeps the robot off it.
+        ball:
+          topic: /ball_obstacle
+          data_type: "PointCloud2"
+          sensor_frame: base_link   # range is measured from the robot, not the map origin
+          marking: True
+          clearing: False
+          min_obstacle_height: 0.0
+          max_obstacle_height: 2.0
+          obstacle_max_range: 50.0
+          obstacle_min_range: 0.0
         scan:
-          topic: /scan
+          # /scan_filtered, not /scan: the raw scan sees the robot's own body
+          # (~0.13 m from base_link). Marked while turning, those points end up
+          # just outside the footprint, can't be cleared (the robot blocks the
+          # lidar's view of them), and Nav2 aborts with "collision ahead" /
+          # "failed to make progress". stretch_core's laser filter cuts them out.
+          topic: /scan_filtered
           max_obstacle_height: 2.0
           clearing: True
           marking: True
@@ -272,9 +290,27 @@ global_costmap:
       obstacle_layer:
         plugin: "nav2_costmap_2d::ObstacleLayer"
         enabled: True
-        observation_sources: scan
+        observation_sources: scan ball
+        # The golf ball: far too low for the lidar (0.17 m up) or the camera cloud
+        # (min_obstacle_height 0.2), so the game publishes its detected position here
+        # (navigation/ball_obstacle.py) and Nav2 keeps the robot off it.
+        ball:
+          topic: /ball_obstacle
+          data_type: "PointCloud2"
+          sensor_frame: base_link   # range is measured from the robot, not the map origin
+          marking: True
+          clearing: False
+          min_obstacle_height: 0.0
+          max_obstacle_height: 2.0
+          obstacle_max_range: 50.0
+          obstacle_min_range: 0.0
         scan:
-          topic: /scan
+          # /scan_filtered, not /scan: the raw scan sees the robot's own body
+          # (~0.13 m from base_link). Marked while turning, those points end up
+          # just outside the footprint, can't be cleared (the robot blocks the
+          # lidar's view of them), and Nav2 aborts with "collision ahead" /
+          # "failed to make progress". stretch_core's laser filter cuts them out.
+          topic: /scan_filtered
           max_obstacle_height: 2.0
           clearing: True
           marking: True

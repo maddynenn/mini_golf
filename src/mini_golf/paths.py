@@ -41,3 +41,14 @@ def rewrite_params(params_file, edit, prefix):
     with out:
         yaml.safe_dump(params, out, sort_keys=False)
     return out.name
+
+
+def without_depth_camera(params_file, prefix):
+    """Copy of the Nav2 params with the depth-camera voxel layer (stvl_layer)
+    removed from both costmaps, so only the lidar marks obstacles. Temp file."""
+    def remove_voxel_layer(params):
+        for name in ('local_costmap', 'global_costmap'):
+            costmap = params[name][name]['ros__parameters']
+            costmap['plugins'] = [p for p in costmap['plugins'] if p != 'stvl_layer']
+            costmap.pop('stvl_layer', None)
+    return rewrite_params(params_file, remove_voxel_layer, prefix)

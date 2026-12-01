@@ -17,12 +17,25 @@ ball. Arm moves go through manipulation/arm.py, which keeps clear of the basket.
 import time
 
 from mini_golf.manipulation.arm import SETTLE_TIME, WRIST_YAW_OUT, move
+from mini_golf.robot_specs import (CLUB_CLEARANCE, CLUB_DROP, CLUB_REACH, GRASP_HEIGHT_ABOVE_LIFT,
+                                   ARM_END_OUT_AT_NO_EXTENSION, GRASP_X)
 
 # --- Tunables ---
-HOME_LIFT = 0.6             # m, joint_lift home height
-INCH = 0.0254               # m
-LIFT_HEIGHT = HOME_LIFT - 2 * INCH  # m, 2 in below home = 0.5492
 ARM_EXTENSION = 0.2         # m, wrist_extension
+# Lift so the bottom of the club is CLUB_CLEARANCE (1 in) above the floor:
+# grasp height = clearance + club drop (16 in); grasp is 0.102 m above the lift.
+# = 0.0254 + 0.4064 - 0.102 = 0.330 m. (It was 0.549, which left the club ~9.6 in up.)
+LIFT_HEIGHT = CLUB_CLEARANCE + CLUB_DROP - GRASP_HEIGHT_ABOVE_LIFT
+# LIFT_HEIGHT is below arm.MIN_LIFT (the basket limit for a tucked-in arm), so the
+# swing allows down to this. It's only used after the arm is extended and the club
+# is turned out, away from the robot. TODO: check on the robot that nothing touches.
+SWING_MIN_LIFT = LIFT_HEIGHT
+
+# Where the club head is at impact (wrist yaw 0, club straight out), in base_link:
+# on the robot's right side, end of the arm (ARM_END_OUT_AT_NO_EXTENSION + ARM_EXTENSION)
+# + CLUB_REACH out = 0.1441 + 0.2 + 0.6096 = 0.954 m. The ball has to be here for the
+# club to hit it.
+CLUB_HEAD_AT_IMPACT = (GRASP_X, -(ARM_END_OUT_AT_NO_EXTENSION + ARM_EXTENSION + CLUB_REACH))
 BACKSWING_YAW = -1.57       # rad, joint_wrist_yaw at the top of the backswing
 IMPACT_YAW = 1.0            # rad, joint_wrist_yaw at the end of the swing (past center = follow-through)
 DOWNSWING_DURATION = 0.5    # s, shorter = harder hit. The installed hello_helpers'
@@ -43,8 +56,10 @@ def get_ready(node, extend_first=True):
     if extend_first:
         move(node, {'wrist_extension': ARM_EXTENSION})
         move(node, {'joint_wrist_yaw': WRIST_YAW_OUT})   # club out from inside the robot
-        move(node, {'joint_lift': LIFT_HEIGHT})
+        move(node, {'joint_lift': LIFT_HEIGHT}, min_lift=SWING_MIN_LIFT)
     else:
+        # Straight after stow (startup.py): the arm is still over the basket, so
+        # only go down to the normal basket limit here.
         move(node, {'joint_lift': LIFT_HEIGHT})
         move(node, {'wrist_extension': ARM_EXTENSION})
 

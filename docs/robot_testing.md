@@ -177,8 +177,8 @@ T1 and run A.3 again, then set the pose again).
 ## C. Game parts and the full shot
 
 Keep T1 (navigation) and T2 (camera) running, and localize first (A.6). Before
-C.4, set the hole's map position in `config/course.yaml` (read it with
-**Publish Point** on the hole). Give the arm room: it moves out to the robot's
+C.4, set the hole: run `python3 ~/mini_golf/scripts/set_hole.py --once` (T3) and
+click the hole with **Publish Point** in RViz; it is saved to `config/course.yaml`. Give the arm room: it moves out to the robot's
 right side.
 
 ### 1. Startup (T3)
@@ -235,7 +235,7 @@ python3 ~/mini_golf/scripts/run_line_up.py
 ```
 
 Expect `Lined up: robot at (...), 0.50 m from the ball, heading +N deg off pointing
-at the hole`. Check on the floor that the robot is behind the ball, facing the hole.
+at the hole`. Check on the floor that the robot faces the hole with the ball ~0.95 m off its right side (where the club head passes).
 
 ### 5. Swing
 
