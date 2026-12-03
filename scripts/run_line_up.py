@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Line-up test: find the ball, then drive behind it facing the hole. No startup
+"""Line-up test: find the ball, then drive beside it facing the hole. No startup
 routine and no swing.
 
-Needs the navigation launch running (start pose set in RViz) and the head camera:
+Needs the navigation launch running and the head camera (and, on the real
+course, the start pose set in RViz):
 
     python3 ~/mini_golf/scripts/run_line_up.py
 
-Skip detection and use a ball position you give (map frame, m), e.g. one read
-with RViz "Publish Point":
+Skip detection and use a ball position you give (map frame, m, e.g. one read
+with RViz "Publish Point"; odom frame in test mode):
 
     python3 ~/mini_golf/scripts/run_line_up.py --ball 28.5 10.8
 
@@ -68,7 +69,7 @@ def line_up(node, given_ball=None):
 
 
 if __name__ == '__main__':
-    p = argparse.ArgumentParser(description='Find the ball and line up behind it (no swing).')
+    p = argparse.ArgumentParser(description='Find the ball and line up beside it (no swing).')
     p.add_argument('--ball', nargs=2, type=float, metavar=('X', 'Y'),
                    help='skip detection: ball position (m), in the map frame, or odom in '
                         'test mode (course.yaml use_map: false)')

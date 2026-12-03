@@ -138,9 +138,9 @@ Without the robot:
 
 | Command | What it does |
 |---|---|
-| `cd ~/mini_golf && python3 -m pytest -q -p no:anyio` | Unit tests (`-p no:anyio` is needed on this robot: a user-installed `anyio` package breaks the system pytest) |
+| `cd ~/mini_golf && python3 -m pytest -q -p no:anyio` | Unit tests, after sourcing ROS (`-p no:anyio` is needed on the robot: a user-installed `anyio` package breaks the system pytest; it's harmless elsewhere) |
 | `ros2 launch ~/mini_golf/launch/plan_only.launch.py [use_rviz:=true]` | Nav2 planner only, on the WVH map |
-| `python3 ~/mini_golf/scripts/plan_path.py SX SY SYAW GX GY GYAW` | Plan one path and save a picture to `output/planning/` |
+| `python3 ~/mini_golf/scripts/plan_path.py SX SY SYAW GX GY GYAW [--obstacle X Y R]` | Plan one path (optionally around fake obstacles) and save a picture to `output/planning/`; `--interactive` to click start, goal and obstacles in RViz |
 | `python3 ~/mini_golf/scripts/run_planning_cases.py` | A set of planning cases with PASS/FAIL checks |
 
 ---
@@ -170,7 +170,7 @@ Without the robot:
 | Real course: robot drives confidently to the wrong place, or past the ball | Not localized. Set **2D Pose Estimate** again and rerun `check_localization.py`. |
 | Nav2: `collision ahead` / `failed to make progress`, robot wanders | Restart T1 after any change to `config/nav2_params.yaml`. |
 | Lines up on something that isn't the ball | Look at `output/debug/debug_color.png`. Other white things on the floor can be mistaken for the ball; move them away. |
-| `Clamped {'joint_lift': 0.33} -> 0.4` during startup | Normal: the arm stays above the basket until it's out for the swing. |
+| `Clamped {'joint_lift': 0.3298...} -> {'joint_lift': 0.4} to avoid the basket` during startup | Normal: the arm stays above the basket until it's out for the swing. |
 
 ---
 
@@ -180,15 +180,27 @@ Without the robot:
 scripts/              everything you run by hand
 src/mini_golf/        the code
   perception/         finding the ball (ball_detector.py, ball_search.py)
-  navigation/         driving: Nav2 goals (goal.py), test-mode driving (odom_drive.py),
-                      telling Nav2 where the ball is (ball_obstacle.py), localization check
+  navigation/         driving: Nav2 goals (goal.py, final_approach.py), test-mode driving
+                      (odom_drive.py), small direct base moves (base.py), telling Nav2
+                      where the ball is (ball_obstacle.py), localization check (localization.py)
   manipulation/       startup.py, swing.py, arm.py (keeps the arm off the basket)
-  game/               course.py (hole), shot.py (where to stand), play.py (the full shot)
+  game/               course.py (mode, hole), shot.py (where to stand), play.py (the full shot)
+  devtools/           planning.py (path planning without the robot)
   robot_specs.py      measurements of the robot and the club
+  paths.py, ros_utils.py   where files are; small ROS helpers
 launch/               ROS launch files
 config/               course.yaml, nav2_params.yaml, rviz/
-assets/maps/          WVH map and keepout zones
+assets/maps/          WVH map, keepout zones, simulator map
 tests/                unit tests
 docs/                 navigation.md, path_planning.md, robot_testing.md (more detail)
 output/               debug images and planning pictures (not in git)
+archive/              early prototypes, kept for reference (not maintained)
 ```
+
+The scripts find `src/` on their own, so nothing needs to be installed and the
+repo can live anywhere.
+
+More detail:
+- [docs/navigation.md](docs/navigation.md): how driving works (Nav2, test mode), the Nav2 setup, tuning
+- [docs/path_planning.md](docs/path_planning.md): testing path planning without a robot
+- [docs/robot_testing.md](docs/robot_testing.md): step-by-step checks on the robot

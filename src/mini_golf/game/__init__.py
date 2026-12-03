@@ -1,1 +1,1 @@
-"""The game: course layout, lining up behind the ball, and the full shot."""
+"""The game: course layout, lining up beside the ball, and the full shot."""

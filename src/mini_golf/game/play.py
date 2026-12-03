@@ -1,8 +1,10 @@
-"""The full shot: find the ball, line up behind it facing the hole, swing.
+"""The full shot: find the ball, line up beside it facing the hole, swing.
 
     play_hole(node)     node is a running HelloNode; returns True if it swung
 
-scripts/play.py runs this on the robot.
+scripts/play.py runs this on the robot. config/course.yaml use_map picks the
+mode: true = map frame, localization check, Nav2; false (test mode) = odom
+frame, hole measured from the start pose, driven on wheel odometry.
 """
 import math
 import time

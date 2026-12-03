@@ -1,13 +1,14 @@
 """Lining up a shot: drive to the spot beside the ball, facing the hole.
 
     shot_pose(ball, hole)                where to stand (x, y, yaw), no ROS
-    line_up_with_ball(node, ball, hole)  drive there with Nav2
+    line_up_with_ball(node, ball, hole)  drive there with Nav2 (map frame)
+    line_up_with_ball_odom(node, ball, hole)  test mode: drive there on odometry (odom frame)
 
 The swing moves the club head forward (+x of the robot) past
 swing.CLUB_HEAD_AT_IMPACT, on the robot's right side. So the robot faces the
 hole, standing to the side of the ball so the ball sits exactly where the club
 head passes: the ball then goes forward, toward the hole. Everything is in
-the map frame. line_up_with_ball() needs navigation.goal.setup(node) first.
+one frame: map, or odom in test mode. line_up_with_ball() needs navigation.goal.setup(node) first.
 """
 import math
 

@@ -95,7 +95,7 @@ purpose: the robot may plan there, relying on the lidar for anything unmapped.
 |---|---|---|
 | `corridor_straight` | reach | 4.03 m path for 4.00 m straight line |
 | `corner_to_south_corridor` | reach | Turns into the south corridor |
-| `long_to_south_west`, `long_to_north_east` | reach | ~38 m paths, stay centred in corridors |
+| `long_to_south_west`, `long_to_north_east` | reach | 38 m and 34 m paths, stay centred in corridors |
 | `start_near_wall` | reach | Start 0.35 m from a wall is fine |
 | `start_touching_wall` | report | Plans anyway, with the first part in the collision zone (see below) |
 | `goal_in_keepout` | not_reach | No path |
@@ -115,8 +115,10 @@ Things the cases show about the planner (not changed, worth knowing):
 - A goal outside the building only gets a path if the map's walls have a gap to it.
 
 Don't run `plan_only.launch.py` at the same time as `mini_golf_nav.launch.py`
-(both publish the map and transforms). Each launch writes a small params copy to
-`/tmp/mini_golf_plan_only_*.yaml`.
+(both publish the map and transforms). Each launch writes small params copies to
+`/tmp/mini_golf_plan_only_*.yaml`: the depth camera layer is removed, and the
+costmap reads `/scan` (where the fake lidar publishes) instead of the robot's
+`/scan_filtered`.
 
 ## Files
 

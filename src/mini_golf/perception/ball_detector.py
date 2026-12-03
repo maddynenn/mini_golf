@@ -14,7 +14,7 @@ colour (HSV: low saturation, high brightness) + shape, gets its pixel,
 reads the depth there, deprojects to a 3D point in the camera frame (pushed back
 by one ball radius so it is the ball's centre, not its front surface), and
 transforms it into FLOOR_FRAME -- the same frame get_robot_floor_pose_xya()
-returns -- so game/shot.py can line up behind it.
+returns -- so game/shot.py can line up beside it.
 
 White is a weak cue on its own (walls, paper, tape, glare are white too), so each
 candidate blob must also (1) have an apparent size that matches a 42.67 mm ball
@@ -44,6 +44,8 @@ from mini_golf import paths
 # The ball is reported in the map frame, the same frame Nav2 goals use
 # (navigation/goal.py), so its (x, y) can be sent straight to go_to().
 # Needs the navigation launch running (AMCL publishes map -> odom).
+# In test mode (course.yaml use_map: false) play.py and run_line_up.py set this
+# to 'odom'; run_detection.py and run_scan.py always use 'map'.
 FLOOR_FRAME = 'map'
 COLOR_TOPIC = '/camera/color/image_raw'
 DEPTH_TOPIC = '/camera/depth/image_rect_raw'

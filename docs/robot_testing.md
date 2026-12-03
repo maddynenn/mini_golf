@@ -4,7 +4,9 @@ Step-by-step checks, from the software install up to a full shot. All commands
 run on the robot's computer. T1 / T2 / T3 = terminal 1 / 2 / 3, and every
 terminal needs `source ~/ament_ws/install/setup.bash` first.
 
-Parts A and B check navigation. Part C checks each game part and then the full shot.
+Parts A and B check navigation on the WVH map. Part C checks each game part and
+then the full shot, on the real course or in test mode (`use_map` in
+`config/course.yaml`, see the README).
 
 ---
 
@@ -20,7 +22,7 @@ ros2 pkg list | grep -E 'nav2_regulated_pure_pursuit_controller|nav2_bringup|spa
 git -C ~/ament_ws/src/stretch_ros2 log -1 --oneline
 
 # Unit tests: expect no failures
-cd ~/mini_golf && python3 -m pytest -q
+cd ~/mini_golf && python3 -m pytest -q -p no:anyio
 ```
 
 If a package is missing, stop here: Nav2 won't start without it.
@@ -62,7 +64,9 @@ ros2 launch nav2_bringup rviz_launch.py
 ros2 launch stretch_core d435i_low_resolution.launch.py
 ```
 
-Needed to find the ball, and by Nav2's 3D obstacle layer.
+Needed to find the ball. Nav2's depth-camera obstacle layer is off by default
+(the camera sees the club as an obstacle), so Nav2 only uses the lidar; see
+[navigation.md](navigation.md).
 
 ### 5. Check the wiring (T3)
 
@@ -89,6 +93,11 @@ If `/mode` isn't `navigation`, run `ros2 service call /switch_to_navigation_mode
 
    `Translation` is x, y; the last number of `RPY (radian)` is the yaw. Write these
    down: the start pose is a handy known-good goal to return to.
+4. Check it: repeat step 1 until this prints `LOCALIZED` (exit code 0):
+
+   ```bash
+   python3 ~/mini_golf/scripts/check_localization.py
+   ```
 
 ---
 
@@ -160,7 +169,8 @@ to move away in between). Each time record:
 ### 5. Obstacles not on the map
 
 1. Put a box in the middle of a path the robot will take, then send a goal past it.
-   Nav2 should plan around it (RViz shows the box in the costmap).
+   Nav2 should plan around it (RViz shows the box in the costmap). Use a box taller
+   than the lidar (17 cm): with the depth camera layer off, lower things aren't seen.
 2. Only with the final approach on: put a box ~25 cm in front of where the robot
    will stop, with the goal set so the final approach drives towards it. It should
    log `Obstacle in the way, waiting`, continue if you remove the box within 10 s,
@@ -176,10 +186,17 @@ T1 and run A.3 again, then set the pose again).
 
 ## C. Game parts and the full shot
 
-Keep T1 (navigation) and T2 (camera) running, and localize first (A.6). Before
-C.4, set the hole: run `python3 ~/mini_golf/scripts/set_hole.py --once` (T3) and
-click the hole with **Publish Point** in RViz; it is saved to `config/course.yaml`. Give the arm room: it moves out to the robot's
-right side.
+Keep T1 (navigation) and T2 (camera) running. Give the arm room: it moves out to
+the robot's right side.
+
+- **Real course** (`use_map: true`): localize first (A.6). Before C.4, set the
+  hole: run `python3 ~/mini_golf/scripts/set_hole.py --once` (T3) and click the
+  hole with **Publish Point** in RViz; it is saved to `config/course.yaml`.
+- **Test mode** (`use_map: false`): no localizing. Put the robot where it will
+  start, measure from it to the hole, and set `hole_from_start: [ahead, left]` in
+  `config/course.yaml`. Positions in C.4 are then in the odom frame, and
+  `run_detection.py` / `run_scan.py` still print map-frame numbers (only useful
+  relative to each other).
 
 ### 1. Startup (T3)
 
@@ -190,7 +207,9 @@ python3 ~/mini_golf/scripts/run_startup.py
 The robot homes (~30 s) and stows. It then lifts and extends the arm, turns the
 gripper outward, opens the claw for 2 s and closes it, raises the arm to the top,
 and turns the gripper to the front and then inward. The last log line is
-`Startup: done`. Check the arm never touches the basket on the base.
+`Startup: done`. A `Clamped {'joint_lift': 0.3298...} -> {'joint_lift': 0.4}`
+warning near the start is normal: the arm stays above the basket until it's out
+for the swing. Check the arm never touches the basket on the base.
 
 ### 2. Detection
 
@@ -222,7 +241,8 @@ seen anywhere, the base turns 90° and the head sweeps again.
 
 ### 4. Lining up
 
-First with a ball position you give (map frame, read with **Publish Point** on the ball):
+First with a ball position you give (map frame, read with **Publish Point** on the
+ball; in test mode an odom position):
 
 ```bash
 python3 ~/mini_golf/scripts/run_line_up.py --ball X Y
@@ -234,8 +254,12 @@ Then with detection (the robot stows and searches first):
 python3 ~/mini_golf/scripts/run_line_up.py
 ```
 
-Expect `Lined up: robot at (...), 0.50 m from the ball, heading +N deg off pointing
-at the hole`. Check on the floor that the robot faces the hole with the ball ~0.95 m off its right side (where the club head passes).
+Expect `Lined up: robot at (...), 0.95 m from the ball, heading -N deg off pointing
+at the hole`. The robot faces along the ball-to-hole line but stands 0.95 m to the
+side of it, so the hole is N degrees to its right. That's correct, not an error:
+N is about 33 with the hole 1.5 m from the ball, 18 at 3 m and 9 at 6 m. Check on the floor that the robot faces the hole with the ball
+~0.95 m off its right side, where the club head passes, and that it didn't touch
+the ball on the way.
 
 ### 5. Swing
 
@@ -245,8 +269,10 @@ With the robot lined up from C.4 (clear the area around the arm):
 python3 ~/mini_golf/scripts/run_swing.py
 ```
 
-The arm extends, the club turns out and down, and the wrist swings back to the
-side and then through the ball. Expect a `move_to_pose has no duration arg; using
+The arm extends, the club turns out, the arm lowers until the club is 1 in above
+the floor, and the wrist swings back to the side and then through the ball. The
+swing goes lower than startup's basket limit (lift 0.33 m): the first time, watch
+that nothing touches the basket or the floor. Expect a `move_to_pose has no duration arg; using
 default speed` warning: the installed hello_helpers can't speed up the downswing
 yet.
 
@@ -256,7 +282,9 @@ yet.
 python3 ~/mini_golf/scripts/play.py
 ```
 
-This runs C.1, C.3, C.4 and C.5 in a row. The last log line is `Shot done. Now at
+This runs C.1, C.3, C.4 and C.5 in a row. On the real course it first runs the
+localization check and stops with `Not localized` if it fails; in test mode it logs
+`test mode: hole at (...)` instead. The last log line is `Shot done. Now at
 ...`. If no ball is found it assumes the ball is 1.5 m straight ahead
 (`fallback_ball_distance` in `config/course.yaml`).
 

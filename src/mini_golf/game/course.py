@@ -1,6 +1,9 @@
 """The course layout, read from config/course.yaml.
 
-    HOLE                    (x, y) of the hole in the map frame (m)
+    USE_MAP                 True = real course (map frame), False = test mode (odom)
+    HOLE                    (x, y) of the hole in the map frame (m), used when USE_MAP
+    HOLE_FROM_START         test mode: hole (ahead, left) of the start pose (m);
+                            hole_from_start(pose) turns it into an odom point
     FALLBACK_BALL_DISTANCE  m straight ahead to assume the ball is if it isn't found
 
 The hole is not detected: it is set in config/course.yaml, either by hand or by
