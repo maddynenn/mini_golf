@@ -134,6 +134,7 @@ All of these need T1 running. The ones that look for the ball also need T2.
 | `python3 ~/mini_golf/scripts/run_startup.py` | Only the startup routine (home, stow, claw, arm up, club inside) |
 | `python3 ~/mini_golf/scripts/run_detection.py [--frame base_link] [--n 20] [--pin X Y]` | Tilt the head down, save what the camera sees to `output/debug/`, print the ball position n times (default 5, map frame) with the median and spread; `--pin` ignores the white pin's pixels |
 | `python3 ~/mini_golf/scripts/run_target_detection.py --at X Y [--move-test]` | Find the white pin near (X, Y) (`base_link` by default) with the camera and the lidar; `--move-test` measures how small a push on it is noticed |
+| `python3 ~/mini_golf/scripts/run_track.py [--pin X Y]` / `--swing [--speed S]` | Follow the rolling ball with the head (roll it by hand, or hit it with `--swing`) and report where it stopped; saves the track to `output/track/` |
 | `python3 ~/mini_golf/scripts/run_look_at.py X Y [Z] [--frame F]` / `--follow` | Point the head camera at a point (default `base_link`), save a picture with the centre marked; or keep the head on the ball |
 | `python3 ~/mini_golf/scripts/run_scan.py` | Look around (and turn the base) until the ball is found |
 | `python3 ~/mini_golf/scripts/run_line_up.py` | Find the ball and line up beside it; **no swing**. Add `--ball X Y` to skip finding it |
@@ -197,7 +198,8 @@ Without the robot:
 scripts/              everything you run by hand
 src/mini_golf/        the code
   perception/         finding the ball (ball_detector.py, ball_search.py), the pin
-                      (target_detector.py), pointing the head (head.py)
+                      (target_detector.py), pointing the head (head.py), tracking
+                      the rolling ball (tracker.py)
   navigation/         driving: Nav2 goals (goal.py, final_approach.py), never with the club
                       out (drive_guard.py), test-mode driving
                       (odom_drive.py), small direct base moves (base.py), telling Nav2

@@ -220,3 +220,22 @@ def test_motion_summary_without_velocity_uses_the_slope():
 
 def test_motion_summary_empty():
     assert arm.motion_summary([]) == {'duration': None, 'peak_speed': None, 'speed_at': None}
+
+
+def test_tracking_hooks_run_around_the_downswing_while_the_arm_is_still():
+    node = FakeArmNode(TUCKED)
+    events = []
+    real_move = node.move_to_pose
+
+    def move(pose, blocking=True, **k):
+        events.append(('move', dict(pose)))
+        real_move(pose, blocking)
+    node.move_to_pose = move
+    result = swing.swing(node, before_downswing=lambda: events.append(('aim',)),
+                         after_downswing=lambda: events.append(('track',)) or 'the track')
+    names = [e[0] if e[0] != 'move' else e[1] for e in events]
+    i_aim, i_track = names.index(('aim')), names.index(('track'))
+    assert names[i_aim + 1] == {'joint_wrist_yaw': swing.IMPACT_YAW}     # aim, then the downswing
+    assert names[i_track - 1] == {'joint_wrist_yaw': swing.IMPACT_YAW}   # downswing, then track
+    assert names[i_track + 1] == {'joint_lift': arm.LIFT_TOP}            # then raise and tuck
+    assert result.after == 'the track'

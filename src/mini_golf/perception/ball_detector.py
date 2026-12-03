@@ -7,6 +7,7 @@
                              in any frame (e.g. base_link), optionally only inside a
                              region of the image and ignoring the pin's pixels
     measure_ball(node, frame, n)   median and spread over n fresh frames (still ball)
+    project(node, point, frame)    the colour-image pixel where a 3D point appears
     pin_exclusion(x, y, shape)     an Exclusion for the target, for exclude=
     save_debug_images(node)  write the current frame + white mask to output/debug/
 
@@ -234,6 +235,25 @@ def detect_ball(node, frame=None, roi=None, exclude=(), quiet=False):
         return Detection(point_floor[0], point_floor[1], point_floor[2], u, v, radius_px, z, frame)
 
     return None
+
+
+def project(node, point, frame):
+    """Raw colour-image pixel (u, v) where point ((x, y, z) in frame) appears, or
+    None if it is behind the camera or there is no camera data / TF."""
+    depth_msg, info, color = node.latest_depth, node.depth_info, node.latest_color
+    if depth_msg is None or info is None or color is None:
+        return None
+    tf = lookup(node, depth_msg.header.frame_id, frame)
+    if tf is None:
+        return None
+    x, y, z = (transform_matrix(tf) @ np.array([point[0], point[1], point[2], 1.0]))[:3]
+    if z <= 0.05:
+        return None
+    fx, fy, cx, cy = info.k[0], info.k[4], info.k[2], info.k[5]
+    du, dv = fx * x / z + cx, fy * y / z + cy                  # depth-image pixel
+    sx = depth_msg.width / color.width if color.width else 1.0
+    sy = depth_msg.height / color.height if color.height else 1.0
+    return (du / sx, dv / sy)
 
 
 BallMeasurement = namedtuple('BallMeasurement', 'x y spread count')

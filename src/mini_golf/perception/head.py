@@ -36,7 +36,11 @@ BASE_FRAME = 'base_link'
 CAMERA_FRAME = 'camera_color_optical_frame'   # z = viewing direction
 SETTLE_TIME = 0.5                   # s after a blocking look_at, for the image to steady
 
-FOLLOW_MIN_INTERVAL = 0.1           # s between follow() commands (at most 10 Hz)
+FOLLOW_MIN_INTERVAL = 0.25          # s between follow() commands. The driver runs one goal at a
+                                    # time and rejects a new one within 0.2 s of the last while
+                                    # it is still running, so faster than ~4 Hz is wasted. A
+                                    # new goal also takes over from a running arm move, so don't
+                                    # follow() while the arm is moving (see perception/tracker.py)
 FOLLOW_MIN_CHANGE = 0.02            # rad, smaller changes aren't sent (no jitter)
 
 # The head camera is mounted on its side: the raw image is the upright view

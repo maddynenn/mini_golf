@@ -233,7 +233,7 @@ Update this table as work progresses.
 | P1 | Head control: look at a point, follow without blocking | Code ready | | Branch `gp-p1-head-control`. Checked against URDF kinematics. Test with `run_look_at.py` |
 | P2 | Ball detection rework (3D points, near the pin, fast mode) | Code ready | | Branch `gp-p2-ball-detection`. Test with `run_detection.py --frame base_link --n 20 [--pin X Y]` |
 | P3 | Pin detection and fusion with the set position | Code ready | | Branch `gp-p3-target-detection`. Test with `run_target_detection.py --at X Y [--move-test]` |
-| P4 | Ball tracking after the swing | Not started | | Needs P1, P2 |
+| P4 | Ball tracking after the swing | Code ready | | Branch `gp-p4-ball-tracking`. Test with `run_track.py` (by hand), `--swing` later |
 | P5 | Hit judgement | Not started | | Needs P3, P4 |
 | P6 | Ball search from a hint | Not started | | Needs P1 |
 | N1 | Nav2 in the test room (no map, odom frame) | Not started | | Fallback: odom_drive |
@@ -798,38 +798,72 @@ if you change them.
 
 #### P4. Ball tracking after the swing
 
-- **Build:** `perception/tracker.py`.
-  - **Pure part:** `BallFilter`, a constant-velocity Kalman filter in the world
-    frame (state x, y, vx, vy). It handles a measurement gate (reject jumps),
-    the "stopped" test (speed under `STOP_SPEED`, for example 3 cm/s, for
-    `STOP_TIME`, for example 1.0 s), and prediction while out of sight, with
-    rolling deceleration from M4.
-  - **ROS part:** `track_shot(node, launch_prediction)`.
-    1. Before the swing, point the head ahead of the ball along the shot
-       direction, so the first frames see the ball leave.
-    2. Then run on each new camera frame (no fixed sleeps): predict, detect in
-       an ROI around the predicted pixel (P2, quiet), update, and move the head
-       to follow (P1).
-    3. Lost for more than a few frames: widen the ROI, then hold the head on the
-       predicted position.
-    4. It ends when the ball is **stopped and visible**, or when it has been
-       **lost** for longer than the predicted time to stop.
-    5. It returns a `Track` with the timestamped points, the final status
-       (`stopped` / `lost`), the last seen position and velocity, and the
-       predicted rest position.
-  - It records the track for F5 and G1 tuning.
-- **Offline test:** filter unit tests (straight roll, stop, a bounce, losing
-  the ball). With F3: tracks a simulated shot, including one that goes behind a
-  box, and reports `lost` with a sensible last-seen point.
+- **Timing with the arm (found while building P4):** the driver's
+  `follow_joint_trajectory` server runs **one goal at a time**.
+  - A new goal takes over from a running one. The old motion carries on, but its
+    blocking `move_to_pose` returns early.
+  - A new goal within 0.2 s of the last, while that one is still running, is
+    rejected.
+  - So the head can't follow the ball while the arm moves. Tracking runs
+    **after the downswing, before the follow-through**: the club stays down at
+    the follow-through angle until the ball has stopped.
+  - `swing.swing(..., before_downswing=, after_downswing=)` provides those
+    hooks. `SwingResult` gained an `after` field (the `Track`).
+  - `head.follow` sends at most every 0.25 s.
+- **Built:** `perception/tracker.py`.
+  - **Pure part:**
+    - `BallFilter`, a constant-velocity Kalman filter (x, y, vx, vy) with a
+      Mahalanobis gate (99.9 %).
+    - `is_stopped(points, now)`: the detections over the last 1 s are all within
+      3 cm of their mean, with at least 5 of them. It is decided from the
+      detections, not the filter's speed.
+    - `predicted_rest(position, velocity)`: constant rolling deceleration
+      `DECEL` = 0.4 m/s², a **placeholder until M4**.
+    - `run_tracker(frames, start, ...)`, the loop:
+      - the filter starts at the **first detection** within 4 m of the start
+        (by the first frame after the downswing the ball is already moving),
+        with a 3 m/s velocity uncertainty;
+      - three rejected detections in a row that agree **restart the filter**
+        (a bounce);
+      - search a ±60 px window around the predicted pixel, or the whole image
+        after 3 missed frames;
+      - "stopped" only once it has moved 5 cm or after 3 s (a missed ball
+        stays put);
+      - "lost" when unseen for longer than max(1.5 s, predicted time to stop +
+        1 s).
+  - **ROS part:**
+    - `aim_before_swing(node, ball, direction, frame)` points the head 1 m
+      ahead along the shot.
+    - `track_shot(node, start, frame, exclude=, wait_for_motion=)` runs the
+      loop on each new colour frame (`ball_detector.project` gives the
+      window) and follows with the head.
+    - It returns a `Track(status, points, last_seen, last_velocity,
+      predicted_rest, duration)`; status is `stopped` / `lost` / `timeout`.
+  - Recording tracks for F5 and G1 tuning: `run_track.py` writes a CSV per
+    track; F5 will log them in games.
+- **Offline test** (done, `tests/test_tracker.py`, simulated 15 fps rolls with
+  1 cm noise, starting 0.5 s after the hit):
+  - a straight roll stops within 3 cm of the true rest point;
+  - missed frames and a short occlusion are handled;
+  - lost behind an obstacle: the last seen point and the predicted rest are
+    within 0.4 m;
+  - a bounce off a wall is followed; a missed ball stays put;
+  - a still ball until it is rolled by hand; glare 1.5 m away is ignored;
+  - the hooks run around the downswing (`tests/test_arm.py`).
+  - A dry run of `track_shot` against a fake camera streaming a rolling ball
+    gave the rest within 4 mm.
 - **Robot-ready when:** P1 and P2 are done.
-- **Robot test (R1, then R3):** `scripts/run_track.py`.
+- **Robot test (R1, then R3):** `scripts/run_track.py [--pin X Y]`; R3 uses
+  `--swing [--speed S]` (robot already lined up).
   1. R1, without swinging: the person rolls the ball by hand from near the robot
      (slow, medium and fast). The robot tracks it and reports where it stopped.
      Compare with a tape measure.
      - **Pass:** keeps up with medium rolls; stop point within about 5 cm;
        sensible `lost` when the ball rolls behind a box.
      - Note the fastest roll it can follow.
-  2. R3: track real shots (`run_stroke.py`).
+  2. R3: track real shots (`run_track.py --swing`, later `run_stroke.py`).
+  3. Also measure the real rolling deceleration from the saved CSVs (or M4),
+     and set `tracker.DECEL`.
 
 #### P5. Hit judgement
 
@@ -1089,11 +1123,12 @@ session, so that a session only runs scripts. Many packages are independent and
 can be done in parallel (by different people or sessions).
 
 ```
-Before R1 (independent):     F1, F4, F5, M1, M2, M3 (script + default), P1, P2, P3,
-                             P4 pure part, G1, F2 pure part
-                             (F3 basics: fake robot + fake camera, enough to run the scripts)
+Before R1 (independent):     F1, F4, M1, M2, M3, P1, P2, P3, P4 (all of it: R1 tracks
+                             hand-rolled balls), M4 (script + fit: R1 calibrates if time)
+                             Nice to have: F3 basics (fake robot + fake camera, enough to
+                             run the scripts), F2 pure part + run_obstacle_map.py, F5, G1
 Before R2:                   F2 ROS part, F3 (ball physics, fake Nav2), N1, N2, N3, N4, N5,
-                             P4 ROS part, P5, P6, M4 fit code
+                             P5, P6
 Before R3:                   G2, G3 (using R1/R2 calibration), G4
 Before R4:                   G5, N6, tuning from R3 logs
 ```
@@ -1188,9 +1223,10 @@ Note strokes per game and every help request, with its cause.
   The planner (G3) should then prefer getting close first. Know the scatter
   early (M4).
 - **Tracking a fast ball** at about 15 fps with a camera whose head moves
-  slowly. Mitigations: aim the head ahead of the shot before swinging, use a
-  wider view (higher tilt), and lean more on prediction and the search
-  afterwards.
+  slowly, and can't move at all until the downswing has finished (one driver
+  goal at a time, see P4). Mitigations: aim the head ahead of the shot before
+  swinging, use a wider view (higher tilt), and lean more on prediction and the
+  search afterwards.
 - **Ball next to the pin** merges in the white mask (handled in P2/P5). The pin
   usually doesn't fall, so hit detection leans on the track.
 - **The final approach that drove away** (`final_approach.py`). N4 uses

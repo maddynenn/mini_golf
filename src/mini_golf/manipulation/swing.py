@@ -10,11 +10,15 @@ The swing is split into stages so each one can be tuned on its own:
     downswing()       swing side to side through the ball (this is the hit)
     follow_through()  raise the club, then tuck it (arm.tuck) so the robot can drive
 
-swing(node, check, speed) runs them in order and returns a SwingResult. check
-(optional) is called with the club lowered, just before the downswing: if it
-returns False the swing is called off and the club is raised and tucked without
-hitting. speed (rad/s) sets how fast the wrist turns in the downswing, which is
-how hard the ball is hit; None = the driver's default speed.
+swing(node, check, speed, before_downswing, after_downswing) runs them in order
+and returns a SwingResult. check (optional) is called with the club lowered,
+just before the downswing: if it returns False the swing is called off and the
+club is raised and tucked without hitting. speed (rad/s) sets how fast the wrist
+turns in the downswing, which is how hard the ball is hit; None = the driver's
+default speed. before_downswing / after_downswing (optional) run right before the
+downswing and right after it, while the arm is still: that is where the head is
+aimed along the shot and the ball is tracked (perception/tracker.py), since a
+head move while the arm moves would cut the arm move short.
 
 The swing only uses joint_wrist_yaw (side to side). Wrist pitch (up/down) is
 not moved.
@@ -65,10 +69,11 @@ MAX_DOWNSWING_SPEED = 3.0   # rad/s, never ask for more. Placeholder: the Dynami
                             # it further. TODO (robot, R1): measure with run_swing.py --speed
 MIN_DOWNSWING_SPEED = 0.2   # rad/s, slower than this barely moves the ball
 
-SwingResult = namedtuple('SwingResult', 'swung motion')
+SwingResult = namedtuple('SwingResult', 'swung motion after')
 # swung: True if the downswing happened. motion: arm.motion_summary() of the
 # downswing ({'duration', 'peak_speed', 'speed_at'}, speed_at = at the impact
-# angle) if it was measured, else None.
+# angle) if it was measured, else None. after: what after_downswing returned
+# (e.g. a tracker.Track), else None.
 
 
 def get_ready(node, extend_first=True):
@@ -140,20 +145,26 @@ def follow_through(node):
     arm.tuck(node)
 
 
-def swing(node, check=None, speed=DOWNSWING_SPEED, acceleration=DOWNSWING_ACCEL, measure=False):
+def swing(node, check=None, speed=DOWNSWING_SPEED, acceleration=DOWNSWING_ACCEL, measure=False,
+          before_downswing=None, after_downswing=None):
     """Full swing. Assumes the robot is already lined up with the ball.
 
     check: optional function called with the club lowered just before the
     downswing; if it returns False the club is raised and tucked without
-    hitting. speed / acceleration / measure: see downswing(). Returns a
-    SwingResult (swung, motion).
+    hitting. speed / acceleration / measure: see downswing().
+    before_downswing / after_downswing: optional functions (no arguments) run
+    just before and just after the downswing, while the arm is still.
+    Returns a SwingResult (swung, motion, after).
     """
     get_ready(node)
     backswing(node)
     if check is not None and not check():
         node.get_logger().warn('swing: called off before the downswing; raising and tucking the club')
         follow_through(node)
-        return SwingResult(False, None)
+        return SwingResult(False, None, None)
+    if before_downswing is not None:
+        before_downswing()
     motion = downswing(node, speed, acceleration, measure)
+    after = after_downswing() if after_downswing is not None else None
     follow_through(node)
-    return SwingResult(True, motion)
+    return SwingResult(True, motion, after)

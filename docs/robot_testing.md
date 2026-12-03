@@ -288,6 +288,26 @@ python3 ~/mini_golf/scripts/run_target_detection.py --at 2.0 0.0 --move-test
 
 and push the pin 1, 2, 3 cm, pressing Enter after each; each move is logged.
 
+### 2c. Tracking a rolling ball
+
+With the ball on the floor in view of the robot (it searches if it isn't):
+
+```bash
+python3 ~/mini_golf/scripts/run_track.py
+```
+
+When the log says `Tracking: roll the ball now`, roll it away from the robot by
+hand (slow, then medium, then fast; one roll per run). The head follows it. The
+run ends with `STOPPED: ...` (seen still for a second) or `LOST: ...` (out of
+sight long enough to have stopped, for example behind a box), the fastest speed
+seen, and where it stopped or should have. Measure where it really stopped and
+compare. Tracks are saved to `output/track/track_<time>.csv`. Add `--pin X Y`
+(odom frame) if the pin is in view.
+
+Once the robot can line up (C.4), `run_track.py --swing [--speed S]` hits the ball
+and tracks the shot. The club stays down until the ball stops, because the head
+can't move while the arm does.
+
 ### 3. Searching for the ball
 
 Put the ball somewhere around the robot (not straight ahead).

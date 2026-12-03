@@ -87,12 +87,12 @@ def test_follow_is_rate_limited_and_skips_tiny_changes(monkeypatch):
                   {'joint_head_pan': 0.005, 'joint_head_tilt': -0.8},     # too small a change
                   {'joint_head_pan': 0.2, 'joint_head_tilt': -0.8}])
     monkeypatch.setattr(head, 'head_goal', lambda n, p, f: next(goals))
-    clock = iter([10.0, 10.05, 10.2, 10.4])
+    clock = iter([10.0, 10.1, 10.3, 10.6])
     monkeypatch.setattr(head.time, 'time', lambda: next(clock))
     assert head.follow(node, (1, 0, 0), 'base_link') is not None     # t=10.0: sent
-    assert head.follow(node, (1, 0, 0), 'base_link') is None         # t=10.05: too soon
-    assert head.follow(node, (1, 0, 0), 'base_link') is None         # t=10.2: tiny change
-    assert head.follow(node, (1, 0, 0), 'base_link') is not None     # t=10.4: sent
+    assert head.follow(node, (1, 0, 0), 'base_link') is None         # t=10.1: too soon
+    assert head.follow(node, (1, 0, 0), 'base_link') is None         # t=10.3: tiny change
+    assert head.follow(node, (1, 0, 0), 'base_link') is not None     # t=10.6: sent
     assert [blocking for _, blocking in node.sent] == [False, False]
 
 
