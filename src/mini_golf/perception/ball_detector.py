@@ -196,10 +196,10 @@ def detect_ball(node, frame=None, roi=None, exclude=(), quiet=False):
     if roi is not None:
         mask = _crop_mask(mask, roi)
     if exclude:
-        tf = _lookup(node, frame, camera_frame)
+        tf = lookup(node, frame, camera_frame)
         if tf is None:
             return None
-        mask = _remove_excluded(mask, depth, info, sx, sy, _matrix(tf), exclude)
+        mask = _remove_excluded(mask, depth, info, sx, sy, transform_matrix(tf), exclude)
     for u, v, radius_px in _find_ball_blobs(node, bgr, mask, quiet):
         # The blob pixel is in the colour image; sample depth at the matching
         # pixel (scaled in case depth and colour differ in resolution). Shrink
@@ -428,7 +428,7 @@ def _to_floor_frame(node, point_cam, camera_frame, frame=None):
     return None
 
 
-def _lookup(node, frame, camera_frame):
+def lookup(node, frame, camera_frame):
     """TF frame <- camera_frame, or None (logged)."""
     try:
         return node.tf2_buffer.lookup_transform(frame, camera_frame, Time(),
@@ -438,7 +438,7 @@ def _lookup(node, frame, camera_frame):
         return None
 
 
-def _matrix(tf):
+def transform_matrix(tf):
     """4x4 matrix of a TransformStamped."""
     q, tr = tf.transform.rotation, tf.transform.translation
     x, y, z, w = q.x, q.y, q.z, q.w
@@ -461,13 +461,12 @@ def _crop_mask(mask, roi):
     return out
 
 
-def _remove_excluded(mask, depth, info, sx, sy, cam_to_frame, exclude):
-    """mask with the white pixels that belong to an Exclusion cleared. Each white
-    pixel with valid depth is placed in 3D (in the detection frame) and checked
-    against the exclusions; pixels with no depth are kept."""
-    vs, us = np.nonzero(mask)
-    if len(us) == 0:
-        return mask
+def pixels_to_points(us, vs, depth, info, sx, sy, cam_to_frame):
+    """3D points (3 x N, in the frame cam_to_frame maps to) of colour-image pixels
+    (us, vs), from the depth image, and a mask of which had valid depth.
+
+    depth: uint16 mm or float metres; info: the depth CameraInfo; sx, sy: depth
+    pixels per colour pixel; cam_to_frame: 4x4 (see transform_matrix)."""
     du = np.clip(np.round(us * sx).astype(int), 0, depth.shape[1] - 1)
     dv = np.clip(np.round(vs * sy).astype(int), 0, depth.shape[0] - 1)
     z = depth[dv, du].astype(np.float64)
@@ -476,7 +475,17 @@ def _remove_excluded(mask, depth, info, sx, sy, cam_to_frame, exclude):
     valid = np.isfinite(z) & (z > 0.05) & (z < 10.0)
     fx, fy, cx, cy = info.k[0], info.k[4], info.k[2], info.k[5]
     cam = np.stack([(du - cx) * z / fx, (dv - cy) * z / fy, z, np.ones_like(z)])
-    world = cam_to_frame @ cam
+    return (cam_to_frame @ cam)[:3], valid
+
+
+def _remove_excluded(mask, depth, info, sx, sy, cam_to_frame, exclude):
+    """mask with the white pixels that belong to an Exclusion cleared. Each white
+    pixel with valid depth is placed in 3D (in the detection frame) and checked
+    against the exclusions; pixels with no depth are kept."""
+    vs, us = np.nonzero(mask)
+    if len(us) == 0:
+        return mask
+    world, valid = pixels_to_points(us, vs, depth, info, sx, sy, cam_to_frame)
     drop = np.zeros(len(us), bool)
     for e in exclude:
         r = np.hypot(world[0] - e.x, world[1] - e.y)

@@ -265,6 +265,29 @@ head follows it:
 python3 ~/mini_golf/scripts/run_look_at.py --follow --seconds 30
 ```
 
+### 2b. Finding the pin
+
+Stand the pin on the floor and measure where it is in `base_link` (x forward, y
+left, from the middle of the base, to the middle of the pin's base):
+
+```bash
+python3 ~/mini_golf/scripts/run_target_detection.py --at 2.0 0.0
+```
+
+The head looks at the pin, then ten lines like `[i] camera (x, y)  lidar (x, y)
+-> (x, y) from camera+lidar` follow (`-` = that sensor didn't see it), and
+`output/target/target.png` is saved. Try 1, 2 and 3 m away. Readings should agree
+within ~2 cm; `from config` means neither sensor saw it. A pin within ~20 cm of a
+wall or other white thing is only found by the lidar.
+
+To see how small a knock is noticed (hit detection uses this):
+
+```bash
+python3 ~/mini_golf/scripts/run_target_detection.py --at 2.0 0.0 --move-test
+```
+
+and push the pin 1, 2, 3 cm, pressing Enter after each; each move is logged.
+
 ### 3. Searching for the ball
 
 Put the ball somewhere around the robot (not straight ahead).

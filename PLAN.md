@@ -232,7 +232,7 @@ Update this table as work progresses.
 | M4 | Swing calibration: speed to roll distance, direction scatter | Not started | | Needs M1, P2 |
 | P1 | Head control: look at a point, follow without blocking | Code ready | | Branch `gp-p1-head-control`. Checked against URDF kinematics. Test with `run_look_at.py` |
 | P2 | Ball detection rework (3D points, near the pin, fast mode) | Code ready | | Branch `gp-p2-ball-detection`. Test with `run_detection.py --frame base_link --n 20 [--pin X Y]` |
-| P3 | Pin detection and fusion with the set position | Not started | | |
+| P3 | Pin detection and fusion with the set position | Code ready | | Branch `gp-p3-target-detection`. Test with `run_target_detection.py --at X Y [--move-test]` |
 | P4 | Ball tracking after the swing | Not started | | Needs P1, P2 |
 | P5 | Hit judgement | Not started | | Needs P3, P4 |
 | P6 | Ball search from a hint | Not started | | Needs P1 |
@@ -745,33 +745,56 @@ if you change them.
 
 #### P3. Pin detection and fusion
 
-- **Build:** `perception/target_detector.py`.
-  - **Camera:** take the white mask's pixels with valid depth, turn them into 3D
-    points in the world frame, and keep those within about 0.6 m of the expected
-    pin position. Cluster them. A pin cluster rises from the floor to about
-    0.38 m, is about 5–12 cm wide, and stands upright. Its position is the
-    cluster's centre near the floor.
-  - **Lidar:** look for a cluster of `/scan_filtered` points about 8–14 cm wide
-    near the expected position.
-  - **Fusion:** `locate_target(node)` returns `(x, y, source, confidence)`.
-    - If the camera and/or lidar detection is within `TARGET_MATCH_RADIUS` (0.5
-      m) of the set position, use it (camera first, then lidar, or an average if
-      both agree to within 3 cm).
-    - Otherwise return the set position with `source='config'`.
-    - Remember the best estimate during the game, and re-detect whenever the pin
-      is in view.
-  - `measure_target(node)` gives the pin position precisely, for P5's
-    before/after check.
-- **Offline test:** synthetic depth and colour images and fake scans with a pin
-  (and with a white wall, a white box, and the ball nearby, to check those are
-  rejected).
-- **Robot test (R1):** `scripts/run_target_detection.py`. Stand the pin at
-  1, 2 and 3 m, at different angles.
+- **Built:** `perception/target_detector.py`. The pure parts are
+  `camera_estimate`, `lidar_estimate`, `fuse` and `exclusion`; the ROS parts are
+  `camera_points`, `lidar_points`, `locate_target` and `measure_target`.
+  - **Camera:** white pixels with valid depth go to 3D (the
+    `ball_detector.pixels_to_points` helper, shared with P2). Then:
+    - keep points below the pin's height;
+    - find the densest 2 cm cell within 0.6 m of the expected position, and take
+      the points within `max_diameter` of it;
+    - they must be at least 30 points, start below 8 cm, reach 20 cm up, be no
+      wider than the pin + 5 cm across the line of sight, and **stand alone**:
+      the ring just outside holds under 0.3× as many points, so a wall is
+      rejected;
+    - the centre is their median, pushed away from the camera by π/4 × the mean
+      radius (only the near half is visible).
+    - Limitation: a pin within about 0.22 m of a wall or another white object
+      fails the isolation check. The lidar or the set position is used then.
+  - **Lidar:** `/scan_filtered` (needs `goal.setup`, which subscribes as
+    `node.nav_scan`) goes through TF. Then:
+    - find clusters of returns (gaps over 3 cm split them) within 0.6 m;
+    - take the one whose end-to-end width is within 5 cm of `max_diameter`
+      (the pin is ~11–12 cm wide at the lidar's 17 cm);
+    - its centre is pushed back by π/4 × radius.
+  - **Fusion:** `locate_target(node, expected, shape, frame)` returns
+    `TargetEstimate(x, y, source, camera, lidar)`.
+    - Detections more than 0.5 m (`MATCH_RADIUS`) from the set position are
+      ignored.
+    - If camera and lidar agree within 3 cm they are averaged
+      (`camera+lidar`); otherwise the camera wins, then the lidar, then
+      `config`.
+    - It is stored as `node.target_estimate`.
+  - `measure_target(node, expected, shape, frame, n)`: the median of n readings,
+    for P5's before/after check.
+  - `exclusion(estimate, shape)` gives the pin for P2's `exclude=`.
+- **Offline test** (done, `tests/test_target_detector.py`):
+  - synthetic visible-half pin surfaces (with a real pin profile) are found
+    within 1.5 cm;
+  - a white wall, a low white box, and a pin far from where it should be are
+    rejected; a pin 0.5 m in front of a wall is found;
+  - lidar finds the pin within 1.5 cm and rejects a 40 cm object;
+  - the fusion rules; `measure_target` median.
+  - A dry run through `locate_target` with a backwards-mounted lidar (yaw π, as
+    on the robot) gave the pin within 2 mm.
+- **Robot test (R1):** `scripts/run_target_detection.py --at X Y` (`base_link`,
+  measured with a tape). Stand the pin at 1, 2 and 3 m, at different angles.
   - It prints camera, lidar and fused positions and saves a debug picture.
   - **Pass:** found at least to 3 m; repeated readings within 2 cm; a white
     object that isn't a pin isn't accepted.
-  - Also check the minimum change P5 can detect: push the pin 1, 2 and 3 cm and
-    note which moves are detected.
+  - Also check the minimum change P5 can detect: `--move-test`, then push the
+    pin 1, 2 and 3 cm and note which moves are detected (camera and lidar
+    separately: both are logged).
 
 #### P4. Ball tracking after the swing
 
