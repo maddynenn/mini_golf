@@ -222,7 +222,7 @@ Update this table as work progresses.
 | ID | Work package | Status | Robot-tested | Notes |
 |---|---|---|---|---|
 | F1 | Rename hole to target; world-frame helper; pin description in config | Code ready | | Branch `gp-f1-target-rename`. Nothing new to test on the robot; `set_target.py` and `play.py` get exercised in later sessions |
-| F2 | Obstacle world model (map + remembered lidar) | Not started | | |
+| F2 | Obstacle world model (map + remembered lidar) | Code ready | | Branch `gp-f2-obstacle-map`. Test with `run_obstacle_map.py` |
 | F3 | Offline game simulator | Partial | n/a | Basics done (branch `gp-f3-sim-basics`): `sim_run.py` runs the R1 scripts. Still to do: fake Nav2/AMCL, robot body in the image, `sim_game.py` |
 | F4 | Asking for help (log + key press) | Code ready | | Branch `gp-f4-help`. Test with `run_help.py` |
 | F5 | Game log (per-stroke record) | Not started | | |
@@ -396,30 +396,39 @@ if you change them.
 
 - **Why:** shot planning, viewing spots and standing spots need to know where
   the obstacles are, including ones only the lidar has seen, in both modes.
-- **Build:** `src/mini_golf/world/obstacles.py`.
-  - **Pure part:** an `ObstacleGrid` (occupancy grid with origin and
-    resolution) with these methods:
-    - `is_free(x, y, clearance)`;
-    - `segment_clear(a, b, radius)`;
-    - `distance_to_obstacle(x, y)`, via a cached distance transform;
-    - `ray_cast(start, direction, max_range)`, for bank shots and lines of
+- **Built:** `src/mini_golf/world/obstacles.py`.
+  - **Pure part:** `ObstacleGrid` (5 cm cells) has two layers: `static` (map
+    walls, map cells ≥ 65) and `seen_time` (lidar marks with the time last
+    seen). Methods:
+    - `is_free(x, y, clearance)`, `distance_to_obstacle(x, y)` (cached distance
+      transform; outside the grid counts as free), `segment_clear(a, b,
+      radius)`;
+    - `ray_cast(start, angle, max_range, radius)` returns the last free point
+      before a disc of that radius touches an obstacle, and the obstacle's
+      normal there (the distance field's gradient), for bounces and lines of
       sight;
-    - `add_points(points)`, to mark lidar returns;
-    - `remove_disc(x, y, r)`, so the pin isn't treated as a wall for the ball.
-  - **ROS part:** `ObstacleMap(node)`.
-    - Course mode: starts from `/map` (static walls).
-    - Test room: starts from an empty grid in `odom`, about 20 × 20 m around
-      the start.
-    - Both modes: marks every `/scan_filtered` return (projected with TF into
-      the world frame). Marks are kept but can be cleared by later scans seeing
-      through them, like a costmap with slow decay.
-    - Simpler alternative for course mode: read Nav2's `/global_costmap/costmap`.
-      That doesn't exist in the test room unless N1 runs Nav2 there. Prefer
-      building it ourselves, so both modes are the same.
-  - `world.snapshot()` returns a copy of the grid for the planner (pure data).
-- **Offline test:** unit tests on synthetic grids (free and occupied, segment
-  clear or blocked, ray casts against known walls). With F3: the grid built from
-  a fake scan matches the fake world.
+    - `add_points`, `clear_rays` (beams clear the cells they passed through, not
+      the end), `forget_old` (marks unseen for 120 s are dropped);
+    - `ignore_disc` (the pin: an obstacle for the robot, the goal for the ball);
+    - `crop`, `copy`, `counts`, `from_occupancy`, `empty`.
+    - `draw(grid, robot, points)` gives a picture.
+  - **ROS part:** `ObstacleMap(node, frame, use_map, center)`.
+    - Course: starts from `/map`. Test room: an empty 20 × 20 m grid around the
+      start.
+    - `update()` folds in the latest `/scan_filtered` (via `goal.setup`'s
+      `node.nav_scan`, through `target_detector.lidar_points`, with the scan's
+      timestamp). Returns beyond 5 m aren't marked.
+    - `start()` runs it on a 0.5 s timer; `snapshot()` returns a copy for the
+      planner.
+    - Built ourselves rather than read from Nav2's costmap, so both modes are
+      the same.
+- **Offline test** (done):
+  - `tests/test_obstacles.py`: cells, distances, marking and clearing, forgetting,
+    ignored discs, segments, ray casts with normals, crop, copy, from a map,
+    drawing;
+  - in the sim (`tests/test_sim.py`, `sim_run.py --scenario boxes
+    run_obstacle_map.py`): the walls, both boxes and the pin appear where they
+    are in the scenario.
 - **Robot-ready when:** it builds from real `/scan_filtered` without errors.
 - **Robot test:** `scripts/run_obstacle_map.py` builds the map for 10 s,
   turning in place once. It saves `output/obstacles/grid.png` (map, lidar

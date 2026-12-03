@@ -437,6 +437,21 @@ localization check and stops with `Not localized` if it fails; in test mode it l
 
 ---
 
+## The obstacle map
+
+With boxes taller than 17 cm placed around the robot, and the arm stowed or
+tucked (it turns on the spot):
+
+```bash
+python3 ~/mini_golf/scripts/run_obstacle_map.py
+```
+
+After ~10 s it logs how many cells the lidar marked and saves
+`output/obstacles/grid.png`: a 10 m square around the robot (x to the right, y
+up), map walls black (real course only), lidar marks dark red, the robot as a
+blue circle with a line for its heading. Each box should show (its near side) where it
+really is. `--no-turn` skips the turn.
+
 ## Asking for help
 
 When the game needs a person (a ball it can't find or can't play), it stops the

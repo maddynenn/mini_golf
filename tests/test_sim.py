@@ -90,6 +90,8 @@ def sim_run(*args, timeout=240):
     (('run_tuck.py',), 'tucked=True'),
     (('--scenario', 'boxes', 'run_target_detection.py', '--at', '3.5', '0.0', '--n', '2'),
      'from camera+lidar'),
+    (('--scenario', 'boxes', 'run_obstacle_map.py', '--seconds', '2', '--no-turn'),
+     'cells marked by the lidar'),
 ])
 def test_scripts_run_against_the_sim(args, expect):
     code, out = sim_run('--speed', '5', *args)

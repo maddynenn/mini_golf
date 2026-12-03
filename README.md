@@ -141,6 +141,7 @@ All of these need T1 running. The ones that look for the ball also need T2.
 | `python3 ~/mini_golf/scripts/run_swing.py [--speed S] [--stop-before-downswing]` | Only the swing, with the robot already next to the ball. `--speed` sets the downswing's wrist speed (rad/s, how hard it hits) and the measured speed is logged. `--stop-before-downswing` lowers the club, waits for Enter, then tucks without hitting |
 | `python3 ~/mini_golf/scripts/calibrate_swing.py [--speeds 1 1.5 2 2.5] [--repeats 3]` | Hit the ball at several speeds (you place it each time) and track where it stops; fits distance against speed and the direction scatter, writes `config/swing_calibration.yaml`. `--fit-only CSV` refits saved shots |
 | `python3 ~/mini_golf/scripts/measure_club.py` | Measure where the club head is at impact for several arm extensions (you place the ball against the club face each time); writes `config/club.yaml` |
+| `python3 ~/mini_golf/scripts/run_obstacle_map.py [--seconds 10] [--no-turn]` | Build the obstacle map from the lidar (and the map on the real course), turning once; saves a picture to `output/obstacles/grid.png` |
 | `python3 ~/mini_golf/scripts/run_help.py [--choices y n]` | Test asking for help: stop, tuck the club, log `HELP NEEDED` and wait for a key press |
 | `python3 ~/mini_golf/scripts/run_tuck.py` | Tuck the club (high and inside, the pose to drive in) from any arm pose |
 | `python3 ~/mini_golf/scripts/check_localization.py` | Real course: does the lidar scan line up with the map? |
@@ -213,6 +214,7 @@ src/mini_golf/        the code
                       help.py (asking a person: log a message, wait for a key press),
                       shot_model.py (swing speed -> roll distance and direction)
   devtools/           planning.py (path planning without the robot), sim/ (simulated robot)
+  world/              obstacles.py (the obstacle map: map walls + what the lidar has seen)
   robot_specs.py      measurements of the robot and the club
   paths.py, ros_utils.py   where files are; small ROS helpers
 launch/               ROS launch files
