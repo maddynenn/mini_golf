@@ -8,6 +8,7 @@ HelloNode):
     goal.setup(node)
     ok = goal.go_to(node, x, y, yaw)
     pose = goal.map_pose(node)       # robot (x, y, yaw) in the map frame, or None
+    pose = goal.world_pose(node, frame)   # same, in 'map' or 'odom' (course.world_frame())
 
 1. Nav2 (Regulated Pure Pursuit) plans a path and follows it to within its
    goal tolerance (0.15 m / 0.25 rad, config/nav2_params.yaml), avoiding
@@ -164,6 +165,16 @@ def final_approach_pass(node, goal):
         time.sleep(1.0 / RATE)
     log.error('Final approach timed out')
     return False
+
+
+def world_pose(node, frame):
+    """Robot (x, y, yaw) in frame: 'map' (TF, see map_pose) or 'odom' (the
+    driver's odometry). None if the map pose is unavailable or stale."""
+    if frame == 'odom':
+        return tuple(node.get_robot_floor_pose_xya()[0])
+    if frame == 'map':
+        return map_pose(node)
+    raise ValueError(f'world_pose: unknown frame {frame!r}')
 
 
 def map_pose(node):

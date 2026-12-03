@@ -1,10 +1,10 @@
-"""The full shot: find the ball, line up beside it facing the hole, swing.
+"""The full shot: find the ball, line up beside it facing the target, swing.
 
     play_hole(node)     node is a running HelloNode; returns True if it swung
 
 scripts/play.py runs this on the robot. config/course.yaml use_map picks the
 mode: true = map frame, localization check, Nav2; false (test mode) = odom
-frame, hole measured from the start pose, driven on wheel odometry.
+frame, target measured from the start pose, driven on wheel odometry.
 """
 import math
 import time
@@ -18,10 +18,11 @@ from mini_golf.perception import ball_detector, ball_search
 def play_hole(node):
     log = node.get_logger()
     goal.setup(node)
+    frame = course.world_frame()            # every position below is in this frame
+    ball_detector.FLOOR_FRAME = frame
     if course.USE_MAP:
-        # Everything is in the map frame: with a wrong pose the robot drives
-        # confidently to the wrong place. Check first (scripts/check_localization.py).
-        ball_detector.FLOOR_FRAME = 'map'
+        # With a wrong pose the robot drives confidently to the wrong place.
+        # Check first (scripts/check_localization.py).
         ok, report = localization.check(node, lambda: time.sleep(0.1))
         for line in report:
             log.info(f'localization: {line}')
@@ -29,16 +30,13 @@ def play_hole(node):
             log.error('Not localized: set "2D Pose Estimate" in RViz again, check with '
                       'scripts/check_localization.py, then rerun')
             return False
-        hole = course.HOLE
-        robot_pose = goal.map_pose
+        target = course.target_position()
     else:
-        # Test mode (course.yaml use_map: false): no map, everything in odom.
-        ball_detector.FLOOR_FRAME = 'odom'
-        robot_pose = lambda n: n.get_robot_floor_pose_xya()[0]   # noqa: E731
-        start = robot_pose(node)
-        hole = course.hole_from_start(start)
-        log.info(f'test mode: hole at ({hole[0]:.2f}, {hole[1]:.2f}) in odom, '
-                 f'{course.HOLE_FROM_START} (ahead, left) of the start pose')
+        # Test mode (course.yaml use_map: false): no map, the target is measured
+        # from where the robot starts.
+        target = course.target_position(goal.world_pose(node, frame))
+        log.info(f'test mode: target at ({target[0]:.2f}, {target[1]:.2f}) in odom, '
+                 f'{course.TARGET_FROM_START} (ahead, left) of the start pose')
     ball_detector.setup(node)
 
     startup.run(node)       # home, stow, claw open/close, arm up, gripper to the front
@@ -48,14 +46,13 @@ def play_hole(node):
     ball_detector.save_debug_images(node)    # head is still pointed at the ball (or the last view)
     log.info(f'Detection result: ball = {ball}')
     if ball is None:
-        x0, y0, a0 = robot_pose(node)
+        x0, y0, a0 = goal.world_pose(node, frame)
         d = course.FALLBACK_BALL_DISTANCE
         ball = (x0 + d * math.cos(a0), y0 + d * math.sin(a0))
         log.info(f'No ball detected, assuming it is at ({ball[0]:.2f}, {ball[1]:.2f})')
 
     # 2. Moving
-    line_up = shot.line_up_with_ball if course.USE_MAP else shot.line_up_with_ball_odom
-    if not line_up(node, ball, hole):
+    if not shot.line_up(node, ball, target):
         log.error('Could not drive to the ball, not swinging')
         return False
 

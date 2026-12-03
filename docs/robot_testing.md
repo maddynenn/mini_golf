@@ -190,10 +190,10 @@ Keep T1 (navigation) and T2 (camera) running. Give the arm room: it moves out to
 the robot's right side.
 
 - **Real course** (`use_map: true`): localize first (A.6). Before C.4, set the
-  hole: run `python3 ~/mini_golf/scripts/set_hole.py --once` (T3) and click the
-  hole with **Publish Point** in RViz; it is saved to `config/course.yaml`.
+  target: run `python3 ~/mini_golf/scripts/set_target.py --once` (T3) and click the
+  target with **Publish Point** in RViz; it is saved to `config/course.yaml`.
 - **Test mode** (`use_map: false`): no localizing. Put the robot where it will
-  start, measure from it to the hole, and set `hole_from_start: [ahead, left]` in
+  start, measure from it to the target, and set `target_from_start: [ahead, left]` in
   `config/course.yaml`. Positions in C.4 are then in the odom frame, and
   `run_detection.py` / `run_scan.py` still print map-frame numbers (only useful
   relative to each other).
@@ -255,9 +255,9 @@ python3 ~/mini_golf/scripts/run_line_up.py
 ```
 
 Expect `Lined up: robot at (...), 0.95 m from the ball, heading -N deg off pointing
-at the hole`. The robot faces along the ball-to-hole line but stands 0.95 m to the
-side of it, so the hole is N degrees to its right. That's correct, not an error:
-N is about 33 with the hole 1.5 m from the ball, 18 at 3 m and 9 at 6 m. Check on the floor that the robot faces the hole with the ball
+at the target`. The robot faces along the ball-to-target line but stands 0.95 m to the
+side of it, so the target is N degrees to its right. That's correct, not an error:
+N is about 33 with the target 1.5 m from the ball, 18 at 3 m and 9 at 6 m. Check on the floor that the robot faces the target with the ball
 ~0.95 m off its right side, where the club head passes, and that it didn't touch
 the ball on the way.
 
@@ -284,7 +284,7 @@ python3 ~/mini_golf/scripts/play.py
 
 This runs C.1, C.3, C.4 and C.5 in a row. On the real course it first runs the
 localization check and stops with `Not localized` if it fails; in test mode it logs
-`test mode: hole at (...)` instead. The last log line is `Shot done. Now at
+`test mode: target at (...)` instead. The last log line is `Shot done. Now at
 ...`. If no ball is found it assumes the ball is 1.5 m straight ahead
 (`fallback_ball_distance` in `config/course.yaml`).
 

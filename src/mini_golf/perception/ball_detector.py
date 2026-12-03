@@ -21,8 +21,8 @@ candidate blob must also (1) have an apparent size that matches a 42.67 mm ball
 at the measured depth, and (2) sit on the floor. Works best on a dark/coloured
 floor or carpet.
 
-Test it on its own with scripts/run_detection.py. The hole is not detected: it
-is set in config/course.yaml.
+Test it on its own with scripts/run_detection.py. The target (the pin) is not
+detected yet: its position is set in config/course.yaml.
 """
 import os
 import time

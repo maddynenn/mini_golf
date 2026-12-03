@@ -1,6 +1,6 @@
 """Drive the base to a pose using wheel odometry only (no map, no Nav2).
 
-For testing in a room that doesn't match the map: the ball, the hole and the
+For testing in a room that doesn't match the map: the ball, the target and the
 robot are all in the odom frame, which is accurate over a few metres and never
 jumps (AMCL corrections don't touch it).
 

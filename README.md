@@ -2,7 +2,11 @@
 
 A Stretch 3 robot that plays mini golf. It homes itself and gets its club ready,
 looks around with its head camera until it finds the white golf ball, drives to
-the spot beside the ball facing the hole, and swings the club with its wrist.
+the spot beside the ball facing the target, and swings the club with its wrist.
+The target is an object the ball has to touch: a white bowling pin, for now.
+
+Today it plays one shot. [PLAN.md](PLAN.md) is the plan (and status) for playing
+a whole game on its own.
 
 This page is how to run it. Commands assume the repo is at `~/mini_golf` on the
 robot's computer.
@@ -38,12 +42,12 @@ Set in `config/course.yaml`:
 | | Test mode (`use_map: false`, the default) | Real course (`use_map: true`) |
 |---|---|---|
 | When | Any room, when the robot isn't in the mapped WVH area | On the WVH map |
-| Where the hole is | `hole_from_start: [ahead, left]`: metres from where the robot is when `play.py` starts (negative left = right) | `hole: [x, y]` on the map, set by clicking it in RViz (step 3b) |
+| Where the target is | `target_from_start: [ahead, left]`: metres from where the robot is when `play.py` starts (negative left = right) | `target: [x, y]` on the map, set by clicking it in RViz (step 3b) |
 | How it drives | Wheel odometry, straight lines, around the ball | Nav2 path planning on the map |
 | Localization | Not needed | Must set the pose in RViz and pass the check |
 
-Test mode: place the robot, place the hole, measure from the robot to the hole with
-a tape measure, and put that in `hole_from_start`. For example `[3.0, 0.5]` is 3 m
+Test mode: place the robot, place the target, measure from the robot to the target with
+a tape measure, and put that in `target_from_start`. For example `[3.0, 0.5]` is 3 m
 straight ahead and 0.5 m to the left.
 
 ---
@@ -80,7 +84,7 @@ ros2 topic hz /camera/color/image_raw   # camera: about 15 Hz
 
 Ctrl-C each after a few lines. If either shows nothing, see **Troubleshooting**.
 
-### 3b. Real course only: localize and set the hole
+### 3b. Real course only: localize and set the target
 
 Skip this in test mode.
 
@@ -90,9 +94,9 @@ Skip this in test mode.
    ```bash
    python3 ~/mini_golf/scripts/check_localization.py
    ```
-3. Set the hole: run this, then click the hole in RViz with **Publish Point**:
+3. Set the target: run this, then click the target in RViz with **Publish Point**:
    ```bash
-   python3 ~/mini_golf/scripts/set_hole.py --once
+   python3 ~/mini_golf/scripts/set_target.py --once
    ```
 
 ### T3: play
@@ -108,7 +112,7 @@ What happens, in order:
 2. **Find the ball**: the head sweeps through 3 tilts at each pan angle. If it finds
    nothing, the base turns 90° and it sweeps again. Pictures of what it saw are
    saved to `output/debug/debug_color.png` and `debug_mask.png`.
-3. **Line up**: drives so it faces the hole with the ball about 0.95 m off its
+3. **Line up**: drives so it faces the target with the ball about 0.95 m off its
    **right** side, where the club head passes. It goes around the ball on the way.
 4. **Swing**: arm out, club out, lowered to 1 inch above the floor, back, through.
 
@@ -128,7 +132,7 @@ All of these need T1 running. The ones that look for the ball also need T2.
 | `python3 ~/mini_golf/scripts/run_line_up.py` | Find the ball and line up beside it; **no swing**. Add `--ball X Y` to skip finding it |
 | `python3 ~/mini_golf/scripts/run_swing.py` | Only the swing, with the robot already next to the ball |
 | `python3 ~/mini_golf/scripts/check_localization.py` | Real course: does the lidar scan line up with the map? |
-| `python3 ~/mini_golf/scripts/set_hole.py [--once]` | Real course: save each RViz "Publish Point" click as the hole |
+| `python3 ~/mini_golf/scripts/set_target.py [--once]` | Real course: save each RViz "Publish Point" click as the target (`set_hole.py` is the old name and still works) |
 | `python3 ~/mini_golf/scripts/go_to_goal.py X Y YAW` | Real course: drive to a map pose with Nav2 (m, m, rad) |
 
 `run_detection.py` and `run_scan.py` print positions in the map frame. In test
@@ -149,7 +153,8 @@ Without the robot:
 
 | What | Where |
 |---|---|
-| Test or real mode, hole position | `config/course.yaml` |
+| Test or real mode, target position | `config/course.yaml` |
+| Target size and colour (bowling pin) | `target_shape` in `config/course.yaml` |
 | Club length (24 in), club height (16 in), gap under the club (1 in) | `CLUB_REACH`, `CLUB_DROP`, `CLUB_CLEARANCE` in `src/mini_golf/robot_specs.py` |
 | Swing angles and arm extension | top of `src/mini_golf/manipulation/swing.py` |
 | Claw open time and angles, startup arm moves | top of `src/mini_golf/manipulation/startup.py` |
@@ -184,7 +189,7 @@ src/mini_golf/        the code
                       (odom_drive.py), small direct base moves (base.py), telling Nav2
                       where the ball is (ball_obstacle.py), localization check (localization.py)
   manipulation/       startup.py, swing.py, arm.py (keeps the arm off the basket)
-  game/               course.py (mode, hole), shot.py (where to stand), play.py (the full shot)
+  game/               course.py (mode, target), shot.py (where to stand), play.py (the full shot)
   devtools/           planning.py (path planning without the robot)
   robot_specs.py      measurements of the robot and the club
   paths.py, ros_utils.py   where files are; small ROS helpers
@@ -204,3 +209,4 @@ More detail:
 - [docs/navigation.md](docs/navigation.md): how driving works (Nav2, test mode), the Nav2 setup, tuning
 - [docs/path_planning.md](docs/path_planning.md): testing path planning without a robot
 - [docs/robot_testing.md](docs/robot_testing.md): step-by-step checks on the robot
+- [PLAN.md](PLAN.md): the plan for a full autonomous game, and what's done so far

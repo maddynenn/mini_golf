@@ -18,7 +18,7 @@ logs how far from the goal it ended up. Turn it back on there once it's fixed.
 
 The full shot (`scripts/play.py`) uses this on the real course
 (`use_map: true` in `config/course.yaml`) to drive to the spot beside the ball,
-facing the hole (see `src/mini_golf/game/shot.py`). On the way, the ball is
+facing the target (see `src/mini_golf/game/shot.py`). On the way, the ball is
 marked on Nav2's costmaps so the robot drives around it (see
 [The golf ball](#the-golf-ball)). Before playing, `play.py` checks the robot is
 localized (see [Localization check](#localization-check)).
@@ -84,7 +84,7 @@ clears the cell.
 
 ## Localization check
 
-Everything on the real course (ball, hole, where to stand) is in the map frame,
+Everything on the real course (ball, target, where to stand) is in the map frame,
 so a wrong AMCL pose sends the robot confidently to the wrong place.
 `navigation/localization.py` projects the current lidar scan (`/scan_filtered`)
 onto the map from AMCL's pose and checks that:
@@ -102,7 +102,7 @@ thresholds are at the top of `localization.py`.
 With `use_map: false` in `config/course.yaml` (the default), for a room that
 doesn't match the map:
 
-- the ball is found in the `odom` frame, and the hole is `hole_from_start`
+- the ball is found in the `odom` frame, and the target is `target_from_start`
   (metres ahead and to the left of where the robot is when the script starts);
 - `navigation/odom_drive.py` drives on wheel odometry: straight lines, turning in
   place first when pointing more than ~7° off. If the straight line would pass

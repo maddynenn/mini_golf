@@ -20,7 +20,7 @@ def quiet_node():
     return SimpleNamespace(get_logger=lambda: logger)
 
 
-# --- shot_pose: where the robot stands to hit the ball toward the hole ---
+# --- shot_pose: where the robot stands to hit the ball toward the target ---
 
 def head_in_map(pose, head_xy=None):
     """Where the club head is at impact, in the map frame, for a robot pose."""
@@ -30,26 +30,26 @@ def head_in_map(pose, head_xy=None):
             y + math.sin(yaw) * hx + math.cos(yaw) * hy)
 
 
-def test_shot_pose_ball_to_the_right_facing_hole():
-    # Hole straight ahead (+x): robot faces +x, ball 1 m off its right side (-y).
+def test_shot_pose_ball_to_the_right_facing_target():
+    # Target straight ahead (+x): robot faces +x, ball 1 m off its right side (-y).
     x, y, yaw = moving.shot_pose((0.0, 0.0), (5.0, 0.0), head_xy=(0.0, -1.0))
     assert (x, y, yaw) == pytest.approx((0.0, 1.0, 0.0))
 
 
 def test_shot_pose_other_direction():
-    # Hole straight up (+y): robot faces +y, so its right side is +x.
+    # Target straight up (+y): robot faces +y, so its right side is +x.
     x, y, yaw = moving.shot_pose((1.0, 1.0), (1.0, 3.0), head_xy=(0.0, -1.0))
     assert (x, y, yaw) == pytest.approx((0.0, 1.0, math.pi / 2))
 
 
-@pytest.mark.parametrize('ball,hole', [((0.3, -1.2), (4.0, 2.5)), ((-3.0, 1.0), (-5.0, -2.0)),
+@pytest.mark.parametrize('ball,target', [((0.3, -1.2), (4.0, 2.5)), ((-3.0, 1.0), (-5.0, -2.0)),
                                        ((25.0, 14.0), (21.0, 14.6))])
-def test_shot_pose_club_head_on_ball_facing_hole(ball, hole):
-    pose = moving.shot_pose(ball, hole)
+def test_shot_pose_club_head_on_ball_facing_target(ball, target):
+    pose = moving.shot_pose(ball, target)
     assert head_in_map(pose) == pytest.approx(ball)
-    # facing the hole, so the club (moving forward) sends the ball toward it
-    to_hole = math.atan2(hole[1] - ball[1], hole[0] - ball[0])
-    assert math.cos(pose[2] - to_hole) == pytest.approx(1.0)
+    # facing the target, so the club (moving forward) sends the ball toward it
+    to_target = math.atan2(target[1] - ball[1], target[0] - ball[0])
+    assert math.cos(pose[2] - to_target) == pytest.approx(1.0)
 
 
 def test_club_head_at_impact_from_measurements():
@@ -57,7 +57,7 @@ def test_club_head_at_impact_from_measurements():
     assert moving.CLUB_HEAD_AT_IMPACT[1] == pytest.approx(-(0.1441 + 0.2 + 0.6096))
 
 
-def test_shot_pose_ball_on_hole():
+def test_shot_pose_ball_on_target():
     with pytest.raises(ValueError):
         moving.shot_pose((1.0, 1.0), (1.0, 1.0))
 
@@ -183,18 +183,36 @@ def test_ball_obstacle_points_around_ball_in_height_window():
     assert all(0.0 < z < 2.0 for _, _, z in pts)    # nav2_params ball min/max_obstacle_height
 
 
-# --- test mode: hole from the start pose, odometry route around the ball ---
+# --- test mode: target from the start pose, odometry route around the ball ---
 
-def test_hole_from_start_ahead_and_left():
+def test_target_from_start_ahead_and_left():
     course = pytest.importorskip('mini_golf.game.course')
-    old = course.HOLE_FROM_START
+    old = course.TARGET_FROM_START
     try:
-        course.HOLE_FROM_START = (3.0, 1.0)
-        assert course.hole_from_start((1.0, 2.0, 0.0)) == pytest.approx((4.0, 3.0))
+        course.TARGET_FROM_START = (3.0, 1.0)
+        assert course.target_from_start((1.0, 2.0, 0.0)) == pytest.approx((4.0, 3.0))
         # facing +y: ahead is +y, left is -x
-        assert course.hole_from_start((0.0, 0.0, math.pi / 2)) == pytest.approx((-1.0, 3.0))
+        assert course.target_from_start((0.0, 0.0, math.pi / 2)) == pytest.approx((-1.0, 3.0))
     finally:
-        course.HOLE_FROM_START = old
+        course.TARGET_FROM_START = old
+
+
+def test_world_pose_odom_uses_the_driver_odometry():
+    goal = pytest.importorskip('mini_golf.navigation.goal')
+    node = SimpleNamespace(get_robot_floor_pose_xya=lambda: ([1.0, 2.0, 0.5], None))
+    assert goal.world_pose(node, 'odom') == (1.0, 2.0, 0.5)
+    with pytest.raises(ValueError):
+        goal.world_pose(node, 'base_link')
+
+
+@pytest.mark.parametrize('use_map,expected', [(True, 'nav2'), (False, 'odom')])
+def test_line_up_picks_the_driver_for_the_mode(monkeypatch, use_map, expected):
+    calls = []
+    monkeypatch.setattr(moving.course, 'USE_MAP', use_map)
+    monkeypatch.setattr(moving, 'line_up_with_ball', lambda *a: calls.append('nav2') or True)
+    monkeypatch.setattr(moving, 'line_up_with_ball_odom', lambda *a: calls.append('odom') or True)
+    assert moving.line_up(None, (0.0, 0.0), (1.0, 0.0))
+    assert calls == [expected]
 
 
 def test_route_straight_when_ball_is_clear():
@@ -217,8 +235,8 @@ def test_route_goes_around_ball(ball):
 def test_route_to_real_shot_pose_avoids_ball():
     # Robot starts facing the ball 2 m ahead; the shot pose is beside the ball.
     od = pytest.importorskip('mini_golf.navigation.odom_drive')
-    ball, hole = (2.0, 0.0), (4.0, 0.0)
-    gx, gy, _ = moving.shot_pose(ball, hole)
+    ball, target = (2.0, 0.0), (4.0, 0.0)
+    gx, gy, _ = moving.shot_pose(ball, target)
     pts = od.route((0.0, 0.0), (gx, gy), ball_xy=ball)
     legs = [(0.0, 0.0)] + pts
     assert all(od.segment_distance(ball, a, b) >= od.AVOID_RADIUS - 1e-9 for a, b in zip(legs, legs[1:]))

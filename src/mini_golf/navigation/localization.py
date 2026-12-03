@@ -1,5 +1,5 @@
 """Is AMCL's map pose right? Checked before playing, since every position the
-game uses (ball, hole, where to stand) is in the map frame: with a wrong pose
+game uses (ball, target, where to stand) is in the map frame: with a wrong pose
 the robot drives confidently to the wrong place, and as AMCL corrects itself on
 the way the target moves too.
 

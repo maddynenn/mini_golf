@@ -82,7 +82,7 @@ each step are in brackets (section 6).
    - Course: check that AMCL's pose is right, and stop if not. *[done:
      `navigation/localization.py`]*
    - Test room: the start pose (odom) is the reference; work out the pin's
-     odom position from it. *[done: `course.hole_from_start`]*
+     odom position from it. *[done: `course.target_position(start_pose)`]*
 3. **Get ready.** Home the joints, check the claw, and tuck the club so the
    robot can drive. *[done: `manipulation/startup.py`; the tuck pose becomes
    `arm.tuck()` in M2]*
@@ -202,8 +202,8 @@ Update this table as work progresses.
 
 | Behaviour | Where | Status | Robot-tested |
 |---|---|---|---|
-| Two modes, course (map) and test room (odom); pin position from config or measured from the start | `game/course.py`, `config/course.yaml` | Done (target still called "hole") | yes (before this plan) |
-| Set the target by clicking it in RViz | `scripts/set_hole.py` | Done | yes |
+| Two modes, course (map) and test room (odom); pin position from config or measured from the start | `game/course.py`, `config/course.yaml` | Done (renamed to target in F1) | yes (before this plan) |
+| Set the target by clicking it in RViz | `scripts/set_target.py` (was `set_hole.py`) | Done | yes |
 | Localization check before playing | `navigation/localization.py`, `scripts/check_localization.py` | Done (start only, course only) | yes |
 | Startup: home, stow, claw check, club tucked | `manipulation/startup.py` | Done | yes |
 | Arm moves that keep off the basket | `manipulation/arm.py` | Done (limits are placeholders) | partly |
@@ -221,7 +221,7 @@ Update this table as work progresses.
 
 | ID | Work package | Status | Robot-tested | Notes |
 |---|---|---|---|---|
-| F1 | Rename hole to target; world-frame helper; pin description in config | Not started | | |
+| F1 | Rename hole to target; world-frame helper; pin description in config | Code ready | | Branch `gp-f1-target-rename`. Nothing new to test on the robot; `set_target.py` and `play.py` get exercised in later sessions |
 | F2 | Obstacle world model (map + remembered lidar) | Not started | | |
 | F3 | Offline game simulator | Not started | | Needed by most offline tests |
 | F4 | Asking for help (log + key press) | Not started | | |
@@ -259,11 +259,12 @@ and `docs/path_planning.md` for detail. In short:
 scripts/          entry points (thin wrappers): play.py, run_*.py, go_to_goal.py, ...
 src/mini_golf/    the package (scripts put src/ on sys.path; nothing to install)
   perception/     ball_detector.py (find_ball), ball_search.py (scan_for_ball)
-  navigation/     goal.py (Nav2 go_to, map_pose), final_approach.py (off), base.py
+  navigation/     goal.py (Nav2 go_to, map_pose, world_pose), final_approach.py (off), base.py
                   (turn_in_place, stop_base), odom_drive.py, ball_obstacle.py,
                   localization.py
   manipulation/   arm.py (move with basket limits), startup.py, swing.py
-  game/           course.py (config), shot.py (shot_pose, line_up_*), play.py (play_hole)
+  game/           course.py (config, world_frame, target_position), shot.py (shot_pose,
+                  line_up), play.py (play_hole)
   devtools/       planning.py (offline Nav2 planner tools)
   robot_specs.py  lidar mount, robot radius, club and arm measurements
   paths.py, ros_utils.py  file locations; run_node(), wait_for(), quaternion helpers
@@ -276,7 +277,7 @@ tests/            pytest (run: cd ~/mini_golf && python3 -m pytest -q -p no:anyi
 Facts that matter for this plan:
 
 - **Frames.** `find_ball()` reports in `ball_detector.FLOOR_FRAME`. `play.py`
-  sets this to `map` or `odom` depending on `course.USE_MAP`. It can also be
+  sets this to `course.world_frame()` (`map` or `odom`). It can also be
   `base_link`, which N4 needs.
 - **Robot node.** Scripts run a `hello_helpers.hello_misc.HelloNode` through
   `ros_utils.run_node(name, fn, ...)`. The node spins in its own thread, so code
@@ -378,8 +379,12 @@ if you change them.
   - In `course.py`, still accept the old `hole` / `hole_from_start` keys so
     existing setups keep working.
   - `course.world_frame()` returns `'map'` or `'odom'`.
-  - `course.target_position(node)` returns the world-frame target for either
-    mode.
+  - `course.target_position(start_pose=None)` returns the world-frame target
+    for either mode. The test room needs the pose the game started at, so the
+    game records it once at the start.
+  - `goal.world_pose(node, frame)` gives the robot pose in `map` (TF) or `odom`
+    (driver odometry); `shot.line_up(node, ball, target)` picks Nav2 or the
+    odometry driver for the mode.
   - Rename `scripts/set_hole.py` to `set_target.py`, keeping `set_hole.py` as a
     thin alias. Update `play.py`, `run_line_up.py`, the docs and the tests.
 - **Offline test:** unit tests for config loading (new and old keys) and
