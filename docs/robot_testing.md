@@ -339,6 +339,23 @@ To tuck the club from any pose (and see whether it counts as tucked):
 python3 ~/mini_golf/scripts/run_tuck.py     # exit code 0 = tucked
 ```
 
+### 5a. Measuring the club
+
+Where the club head is at impact sets where the robot stands beside the ball.
+Until it is measured it comes from hand measurements (`robot_specs.py`). With a
+ball and room on the robot's right side:
+
+```bash
+python3 ~/mini_golf/scripts/measure_club.py
+```
+
+The club is lowered at the backswing side and turned slowly to the impact angle.
+Then, for each of five arm extensions, the terminal asks you to place the ball
+touching the middle of the club face on its front side and press Enter. Once, it
+also asks you to slide the ball ~10 cm along the face. Each point is logged
+against the hand measurements (`... cm off`). Afterwards the club is tucked and
+`config/club.yaml` is written. Expect a fit slope of about -1. Commit the file.
+
 ### 6. Full shot
 
 ```bash

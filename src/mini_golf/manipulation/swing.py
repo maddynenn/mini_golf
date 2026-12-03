@@ -26,10 +26,9 @@ ball. Arm moves go through manipulation/arm.py, which keeps clear of the basket.
 import time
 from collections import namedtuple
 
-from mini_golf.manipulation import arm
+from mini_golf.manipulation import arm, club
 from mini_golf.manipulation.arm import SETTLE_TIME, move
-from mini_golf.robot_specs import (CLUB_CLEARANCE, CLUB_DROP, CLUB_REACH, GRASP_HEIGHT_ABOVE_LIFT,
-                                   ARM_END_OUT_AT_NO_EXTENSION, GRASP_X)
+from mini_golf.robot_specs import CLUB_CLEARANCE, CLUB_DROP, GRASP_HEIGHT_ABOVE_LIFT
 
 # --- Tunables ---
 ARM_EXTENSION = 0.2         # m, wrist_extension
@@ -42,11 +41,12 @@ LIFT_HEIGHT = CLUB_CLEARANCE + CLUB_DROP - GRASP_HEIGHT_ABOVE_LIFT
 # is turned out, away from the robot. TODO: check on the robot that nothing touches.
 SWING_MIN_LIFT = LIFT_HEIGHT
 
-# Where the club head is at impact (wrist yaw 0, club straight out), in base_link:
-# on the robot's right side, end of the arm (ARM_END_OUT_AT_NO_EXTENSION + ARM_EXTENSION)
-# + CLUB_REACH out = 0.1441 + 0.2 + 0.6096 = 0.954 m. The ball has to be here for the
-# club to hit it.
-CLUB_HEAD_AT_IMPACT = (GRASP_X, -(ARM_END_OUT_AT_NO_EXTENSION + ARM_EXTENSION + CLUB_REACH))
+# Where the club head is at impact (wrist yaw 0, club straight out), in base_link, at
+# ARM_EXTENSION: the ball has to be here for the club to hit it. From config/club.yaml
+# (scripts/measure_club.py) if it exists; otherwise from the hand measurements: on the
+# robot's right side, end of the arm (ARM_END_OUT_AT_NO_EXTENSION + ARM_EXTENSION)
+# + CLUB_REACH out = 0.1441 + 0.2 + 0.6096 = 0.954 m. See manipulation/club.py.
+CLUB_HEAD_AT_IMPACT = club.club_head_at_impact(ARM_EXTENSION)
 BACKSWING_YAW = -1.57       # rad, joint_wrist_yaw at the top of the backswing
 # The club is lowered to swing height already turned to the backswing side, so it
 # never comes down where the ball is (wrist yaw 0 = arm.WRIST_YAW_OUT is the impact

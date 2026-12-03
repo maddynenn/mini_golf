@@ -228,7 +228,7 @@ Update this table as work progresses.
 | F5 | Game log (per-stroke record) | Not started | | |
 | M1 | Swing speed control | Code ready | | Branch `gp-m1-swing-speed`. Blocks M4 and real shot strength. Test with `run_swing.py --speed S` |
 | M2 | Safe club lowering, tuck, "is tucked" guard | Code ready | | Branch `gp-m2-safe-swing`. Fixes the club landing on the ball. Test with `run_swing.py [--stop-before-downswing]`, `run_tuck.py` |
-| M3 | Club head position vs arm extension (+ measuring script) | Not started | | |
+| M3 | Club head position vs arm extension (+ measuring script) | Code ready | | Branch `gp-m3-club-geometry`. Test with `measure_club.py` (writes `config/club.yaml`) |
 | M4 | Swing calibration: speed to roll distance, direction scatter | Not started | | Needs M1, P2 |
 | P1 | Head control: look at a point, follow without blocking | Code ready | | Branch `gp-p1-head-control`. Checked against URDF kinematics. Test with `run_look_at.py` |
 | P2 | Ball detection rework (3D points, near the pin, fast mode) | Code ready | | Branch `gp-p2-ball-detection`. Test with `run_detection.py --frame base_link --n 20 [--pin X Y]` |
@@ -597,28 +597,39 @@ if you change them.
 - **Build:**
   - `manipulation/club.py`:
     - `club_head_at_impact(extension)` returns `(x, y)` in `base_link`. Read it
-      from `config/club.yaml`, a table of measured points with linear
-      interpolation; if the file is missing, use the current `robot_specs`
-      formula.
-    - `extension_for_offset(y)` is the inverse, clamped to the arm's range.
-  - `shot.shot_pose` uses the nominal extension.
-  - `scripts/measure_club.py`, on the robot:
-    1. for extensions 0.05, 0.15, 0.25, 0.35, 0.45 m, put the club in the
-       impact pose at swing height (wrist yaw 0);
-    2. ask the person to place the ball touching the middle of the club face
-       and press Enter;
-    3. detect the ball in `base_link` (P2) and record it;
-    4. also record the club face direction (ask the person to press Enter with
-       the ball moved 10 cm along the face).
-
-    It writes `config/club.yaml`.
-- **Offline test:** unit tests for interpolation and the inverse; with F3, the
-  measuring script runs against the fake.
+      from `config/club.yaml`, fitting a **straight line** through the measured
+      points (least squares; one point uses the formula's slopes). If the file
+      is missing, use the `robot_specs` formula.
+    - `extension_for_offset(y)` is the inverse, clamped to 0–0.5 m.
+    - `FACE_ANGLE` is the direction the face pushes the ball, or None.
+    - `ClubModel`, `load()`, `save()` and `face_angle_from()` are the pure parts.
+  - `swing.CLUB_HEAD_AT_IMPACT` is `club.club_head_at_impact(ARM_EXTENSION)`, so
+    `shot.shot_pose` uses the measured value once `club.yaml` exists.
+  - `scripts/measure_club.py [--extensions ...] [--no-save]` (built):
+    1. lower the club at the backswing side, then turn it slowly to the impact
+       angle (no ball yet);
+    2. for extensions 0.05, 0.15, 0.2, 0.3, 0.45 m: move the arm, point the head
+       at the club head, ask the person (F4 `prompt`) to place the ball touching
+       the middle of the face, on its front side;
+    3. measure it in `base_link` (P2 `measure_ball`, 10 frames);
+    4. at 0.2 m, ask the person to slide the ball ~10 cm along the face, which
+       gives `face_angle`;
+    5. raise and tuck the club, then write `config/club.yaml`, logging each point
+       against the hand measurements and the fitted slope.
+- **Offline test** (done):
+  - `tests/test_club.py`: the formula, the fit and its inverse, one point,
+    clamping, save/load, face angle;
+  - a dry run of the script with a fake arm and simulated readings (writes a
+    correct file, ends tucked, lowers only at the backswing side).
 - **Robot-ready when:** P2's `base_link` detection works (or run it with the
   current detector set to `base_link`).
-- **Robot test (R1):** run `measure_club.py`. **Pass:** the points form a
-  straight line (the extension moves the head straight out), and the 0.2 m
-  point is within a few cm of `CLUB_HEAD_AT_IMPACT`.
+- **Robot test (R1):** run `measure_club.py`.
+  - **Pass:** the points form a straight line (logged slope about -1: the
+    extension moves the head straight out), and the 0.2 m point is within a few
+    cm of the hand measurements (0.954 m to the right).
+  - Commit the new `config/club.yaml`.
+  - Note the face angle here: if it isn't near 0, the ball won't go where the
+    robot faces, and `shot_pose` has to turn the robot to allow for it (G2/N4).
 
 #### M4. Swing calibration
 
