@@ -111,7 +111,9 @@ def test_fuse_rules():
 
 def test_exclusion_for_ball_detection():
     ex = td.exclusion((2.0, 0.3), PIN)
-    assert (ex.x, ex.y) == (2.0, 0.3) and ex.high_radius > ex.low_radius > 0.035
+    assert (ex.x, ex.y) == (2.0, 0.3)
+    assert ex.radii[0] < ex.radii[1] < ex.radii[2]       # base < at the ball < widest
+    assert ex.radii[1] > 0.035
 
 
 def test_measure_target_takes_the_median(monkeypatch):

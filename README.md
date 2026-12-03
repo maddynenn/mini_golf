@@ -240,3 +240,4 @@ More detail:
 - [docs/simulator.md](docs/simulator.md): running the robot scripts against a simulated robot
 - [docs/robot_testing.md](docs/robot_testing.md): step-by-step checks on the robot
 - [PLAN.md](PLAN.md): the plan for a full autonomous game, and what's done so far
+- [R1_Testing.md](R1_Testing.md): testing the new behaviours, without and with the robot (first session checklist)

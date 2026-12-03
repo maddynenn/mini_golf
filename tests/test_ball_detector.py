@@ -153,28 +153,44 @@ def test_ball_merged_with_the_pin_is_not_found_without_exclusion():
 
 def test_excluding_the_pin_finds_the_ball_touching_it():
     (bgr, depth), (px, py) = pin_and_ball_frames()
-    shape = SimpleNamespace(diameter_at_ball_height=0.07, max_diameter=0.121)
+    shape = SimpleNamespace(height=0.381, base_diameter=0.052, diameter_at_ball_height=0.07,
+                            max_diameter=0.121)
     pin = detection.pin_exclusion(px, py, shape)
     d = detection.detect_ball(make_node(bgr, depth), exclude=[pin])
     assert d is not None and (d.x, d.y) == pytest.approx((0.0, 0.0), abs=0.01)
 
 
 def test_remove_excluded_by_height_and_radius():
-    # identity camera -> frame, so pixel 3D points are easy to place
-    info = SimpleNamespace(k=[100.0, 0.0, 0.0, 0.0, 100.0, 0.0, 0.0, 0.0, 1.0])
-    mask = np.zeros((1, 6), np.uint8)
-    mask[0, :] = 255
-    depth = np.zeros((1, 6), np.float32)
+    # identity camera -> frame (shifted down), so pixel 3D points are easy to place.
+    # Test pixels are 3 apart, so clearing a removed pixel's neighbours doesn't touch the others.
+    info = SimpleNamespace(k=[1000.0, 0.0, 0.0, 0.0, 1000.0, 0.0, 0.0, 0.0, 1.0])
+    mask = np.zeros((1, 16), np.uint8)
+    mask[0, ::3] = 255                    # pixels 0, 3, 6, 9, 12, 15
+    depth = np.zeros((1, 16), np.float32)
     cam_to_frame = np.eye(4)
-    cam_to_frame[2, 3] = -0.9   # height = depth - 0.9
-    # pixel u at depth z -> x = u * z / 100, y = 0
-    depth[0, 1] = 1.0          # x 0.01, height 0.10 (high): within high_radius 0.1 -> removed
-    depth[0, 2] = 0.92         # x 0.018, height 0.02 (low): within low_radius 0.04 -> removed
-    depth[0, 4] = 0.92         # x 0.037, low: within low_radius 0.04 -> removed
-    depth[0, 5] = 1.0          # x 0.05, high: within 0.1 -> removed
-    exclude = [detection.Exclusion(0.0, 0.0, 0.04, 0.1)]
+    cam_to_frame[2, 3] = -0.9             # height = depth - 0.9
+    # pixel u at depth z -> x = u * z / 1000, y = 0
+    depth[0, 3] = 1.0                     # x 0.003, height 0.10 (high): within 0.1 -> removed
+    depth[0, 6] = 0.92                    # x 0.006, height 0.02 (low): within 0.04 -> removed
+    depth[0, 12] = 0.92                   # x 0.011, low: within 0.04 -> removed
+    depth[0, 15] = 1.0                    # x 0.015, high: within 0.1 -> removed
+    exclude = [detection.step_exclusion(0.0, 0.0, 0.04, 0.1)]
     out = detection._remove_excluded(mask, depth, info, 1.0, 1.0, cam_to_frame, exclude)
-    assert list(out[0]) == [255, 0, 0, 255, 0, 0]     # 0 and 3 have no depth: kept
+    assert [int(out[0, u]) for u in range(0, 16, 3)] == [255, 0, 0, 255, 0, 0]   # 0, 9: no depth
+
+
+def test_remove_excluded_clears_slivers_next_to_the_object():
+    info = SimpleNamespace(k=[1000.0, 0.0, 0.0, 0.0, 1000.0, 0.0, 0.0, 0.0, 1.0])
+    mask = np.full((1, 3), 255, np.uint8)
+    depth = np.zeros((1, 3), np.float32)
+    cam_to_frame = np.eye(4)
+    cam_to_frame[2, 3] = -0.9
+    depth[0, 0] = 1.0                     # part of the object: removed
+    # pixels 1 and 2 have no depth (kept by the 3D rule); 1 touches the removed
+    # pixel in the image, so it is cleared too; 2 doesn't, so it stays
+    exclude = [detection.Exclusion(0.0, 0.0, (0.0, 10.0), (0.0005, 0.0005))]
+    out = detection._remove_excluded(mask, depth, info, 1.0, 1.0, cam_to_frame, exclude)
+    assert out[0].tolist() == [0, 0, 255]
 
 
 def test_remove_excluded_keeps_low_pixels_outside_the_base():
@@ -185,7 +201,7 @@ def test_remove_excluded_keeps_low_pixels_outside_the_base():
     cam_to_frame[0, 3] = 0.06                          # the point is 6 cm from the axis
     cam_to_frame[2, 3] = -0.9
     depth[0, 0] = 0.92                                 # height 0.02: low (ball height)
-    exclude = [detection.Exclusion(0.0, 0.0, 0.04, 0.1)]
+    exclude = [detection.step_exclusion(0.0, 0.0, 0.04, 0.1)]
     assert detection._remove_excluded(mask, depth, info, 1.0, 1.0, cam_to_frame, exclude)[0, 0] == 255
 
 
@@ -211,3 +227,13 @@ def test_measure_ball_too_few_sightings(monkeypatch):
     node = SimpleNamespace(get_logger=lambda: SimpleNamespace(info=lambda *a: None,
                                                                warn=lambda *a: None))
     assert detection.measure_ball(node, n=3) is None
+
+
+def test_pin_exclusion_follows_the_profile():
+    shape = SimpleNamespace(height=0.381, base_diameter=0.052, diameter_at_ball_height=0.07,
+                            max_diameter=0.121)
+    e = detection.pin_exclusion(0.0, 0.0, shape)
+    r = lambda z: float(np.interp(z, e.heights, e.radii))   # noqa: E731
+    assert r(0.0) == pytest.approx(0.031) and r(R) == pytest.approx(0.04)
+    assert r(0.05) > 0.045            # the pin is already wider 5 cm up
+    assert r(0.3) == pytest.approx(0.0655)

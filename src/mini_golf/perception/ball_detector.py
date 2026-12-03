@@ -144,20 +144,38 @@ Detection = namedtuple('Detection', 'x y z u v radius_px depth frame')
 # image, radius_px its radius there (for a region of interest when tracking).
 # depth: camera to the ball's front surface (m).
 
-Exclusion = namedtuple('Exclusion', 'x y low_radius high_radius')
+Exclusion = namedtuple('Exclusion', 'x y heights radii')
 # An upright object (the pin) whose white pixels must not count as ball, at
-# (x, y) in the detection frame: pixels within high_radius of its axis are
-# removed above EXCLUDE_SPLIT_HEIGHT, and within low_radius below it (the pin's
-# narrow base, so a ball touching it keeps most of its pixels).
-EXCLUDE_SPLIT_HEIGHT = 2 * BALL_RADIUS + 0.01   # m, a ball is never taller than this
-EXCLUDE_MARGIN = 0.005                          # m added to the object's radius
+# (x, y) in the detection frame. A white pixel at height z is removed if it is
+# within the object's radius at that height of its axis: radius = interpolated
+# from the profile (heights, radii; increasing heights, m). Following the real
+# profile matters near the floor: a pin widens quickly above its base, and a
+# ball touching it should keep nearly all its pixels.
+EXCLUDE_MARGIN = 0.005                          # m added to the object's radius...
+EXCLUDE_PIXEL_MARGIN = 1.5                      # ...plus this many pixel widths at its range:
+                                                # edge pixels take their depth from slightly off
+                                                # the object, so they land up to ~1 px outside it
+PIN_WIDEST_HEIGHT = 0.114                       # m, a bowling pin is widest 4.5 in up
 
 
 def pin_exclusion(x, y, shape):
-    """Exclusion for a target shape with diameter_at_ball_height and
-    max_diameter (e.g. game.course.TARGET_SHAPE) standing at (x, y)."""
-    return Exclusion(x, y, shape.diameter_at_ball_height / 2 + EXCLUDE_MARGIN,
-                     shape.max_diameter / 2 + EXCLUDE_MARGIN)
+    """Exclusion for a target shape (e.g. game.course.TARGET_SHAPE: base_diameter,
+    diameter_at_ball_height, max_diameter, height) standing at (x, y). Its
+    profile: the base at the floor, the ball-height diameter at the ball's
+    centre height, the widest at PIN_WIDEST_HEIGHT and above (the head narrows,
+    but nothing that high is ball-sized and on the floor anyway)."""
+    m = EXCLUDE_MARGIN
+    heights = (0.0, BALL_RADIUS, PIN_WIDEST_HEIGHT, max(shape.height, PIN_WIDEST_HEIGHT) + 0.1)
+    radii = (shape.base_diameter / 2 + m, shape.diameter_at_ball_height / 2 + m,
+             shape.max_diameter / 2 + m, shape.max_diameter / 2 + m)
+    return Exclusion(x, y, heights, radii)
+
+
+def step_exclusion(x, y, low_radius, high_radius, split=2 * BALL_RADIUS + 0.01):
+    """An Exclusion that is low_radius up to split (m) high and high_radius above
+    (for simple shapes and tests)."""
+    return Exclusion(x, y, (0.0, split, split + 1e-6, 10.0),
+                     (low_radius, low_radius, high_radius, high_radius))
 
 
 def find_ball(node, frame=None, roi=None, exclude=(), quiet=False):
@@ -528,16 +546,25 @@ def pixels_to_points(us, vs, depth, info, sx, sy, cam_to_frame):
 def _remove_excluded(mask, depth, info, sx, sy, cam_to_frame, exclude):
     """mask with the white pixels that belong to an Exclusion cleared. Each white
     pixel with valid depth is placed in 3D (in the detection frame) and checked
-    against the exclusions; pixels with no depth are kept."""
+    against the exclusions (plus their immediate neighbours in the image);
+    pixels with no depth are otherwise kept."""
     vs, us = np.nonzero(mask)
     if len(us) == 0:
         return mask
     world, valid = pixels_to_points(us, vs, depth, info, sx, sy, cam_to_frame)
+    rng = np.linalg.norm(world - cam_to_frame[:3, 3:4], axis=0)
+    pixel_width = rng / info.k[0] / max(sx, 1e-6)
     drop = np.zeros(len(us), bool)
     for e in exclude:
         r = np.hypot(world[0] - e.x, world[1] - e.y)
-        radius = np.where(world[2] > EXCLUDE_SPLIT_HEIGHT, e.high_radius, e.low_radius)
+        radius = np.interp(world[2], e.heights, e.radii) + EXCLUDE_PIXEL_MARGIN * pixel_width
         drop |= valid & (r < radius)
     out = mask.copy()
     out[vs[drop], us[drop]] = 0
+    # Also clear the pixels right next to the removed ones: slivers of the
+    # object's edge that just escaped (their depth is slightly off) always touch
+    # it, while a ball beside it only loses a one-pixel rim on that side.
+    removed = np.zeros_like(mask)
+    removed[vs[drop], us[drop]] = 255
+    out[cv2.dilate(removed, np.ones((3, 3), np.uint8)) > 0] = 0
     return out

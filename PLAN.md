@@ -24,6 +24,9 @@ Contents:
 
 ---
 
+**Robot sessions:** `R1_Testing.md` is the step-by-step guide and checklist for
+the first robot session (R1), with the numbers to record.
+
 ## 1. The goal and the rules
 
 The Stretch 3 holds a putter in its gripper and plays one hole of mini golf
@@ -809,10 +812,19 @@ if you change them.
     - `find_ball()` takes the same options and returns `(x, y)`.
   - **Near the pin:** `exclude=[pin_exclusion(x, y, course.TARGET_SHAPE)]`.
     - Each white pixel with valid depth is placed in 3D in the detection frame.
-    - Pixels within the pin's radius + 5 mm of its axis are removed: its widest
-      radius above ball height (`2 R + 1 cm`), its narrow base radius below. So
-      a ball touching the pin keeps nearly all its pixels.
-    - Pixels with no depth are kept.
+    - It is removed if it lies within the pin's radius *at its height* of the
+      axis, plus 5 mm and 1.5 pixel widths at that range. The profile is
+      interpolated: base diameter at the floor, `diameter_at_ball_height` at
+      the ball's centre, `max_diameter` from 11.4 cm up. Edge pixels take depth
+      from slightly off the object.
+    - The pixels right next to removed ones are cleared too, which stops false
+      balls on the pin's edge.
+    - Pixels with no depth are otherwise kept.
+    - **Found in the sim while writing `R1_Testing.md`:** the first version
+      (base radius below 5 cm, widest above) left a rim of the widening pin
+      joined to the ball, so a ball touching the pin was never found. Fixed.
+    - Now, in the sim: found on 10 of 10 frames at 1.0–1.3 m (within ~7 mm,
+      biased away from the pin), about 3 of 10 at 1.9 m, with no false balls.
     - P3 supplies the pin position during play.
   - `measure_ball(node, frame, n=5)` returns
     `BallMeasurement(x, y, spread, count)`: the median over n fresh frames, or
@@ -1362,6 +1374,9 @@ Note strokes per game and every help request, with its cause.
   a separate trajectory client; M2's follow-through raises the club before
   turning the wrist; P2's pin exclusion works on 3D points rather than
   projecting a cylinder into the image.
+- 2026-12-03: `R1_Testing.md` (how to test everything before and during R1, the
+  checklist and the numbers to record). Writing it found that a ball touching
+  the pin wasn't detected; P2's pin exclusion now follows the pin's profile.
 - 2026-12-03: F2 (obstacle map, `run_obstacle_map.py`), F5 (game log,
   `show_game.py`, used by `run_track.py` and `calibrate_swing.py`) and G1 (ball
   roll model, 0.13 ms per shot) implemented and merged into `golf-planning`.

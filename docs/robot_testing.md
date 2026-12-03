@@ -235,15 +235,16 @@ python3 ~/mini_golf/scripts/run_detection.py --frame base_link --n 20
 ```
 
 Good: a spread of about 1 cm at 1 m and 3 cm at 3 m. Then stand the pin on the
-floor, put the ball touching it, and give the pin's position (`base_link`, at the
-middle of its base) so its white pixels are ignored:
+floor 1 m ahead, put the ball touching it, and give the pin's position
+(`base_link`, at the middle of its base) so its white pixels are ignored:
 
 ```bash
-python3 ~/mini_golf/scripts/run_detection.py --frame base_link --n 20 --pin 1.5 0.0
+python3 ~/mini_golf/scripts/run_detection.py --frame base_link --n 20 --pin 1.0 0.0
 ```
 
-The ball should still be found (without `--pin` it usually isn't: the ball and pin
-merge into one white blob).
+The ball should still be found on most frames (without `--pin` it usually isn't:
+the ball and pin merge into one white blob). Further away it gets harder: at
+2 m the ball is only ~7 px across.
 
 ### 2a. Pointing the head
 
