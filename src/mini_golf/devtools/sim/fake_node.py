@@ -32,7 +32,7 @@ from sensor_msgs.msg import CameraInfo, LaserScan
 from mini_golf.devtools.sim import robot_model as rm
 from mini_golf.devtools.sim import sensors
 from mini_golf.manipulation import club
-from mini_golf.robot_specs import CLUB_DROP, CLUB_REACH, GRASP_HEIGHT_ABOVE_LIFT
+from mini_golf.robot_specs import CLUB_DROP, CLUB_REACH, GRIPPER_TIP_ABOVE_LIFT
 
 PHYSICS_RATE = 100.0        # Hz
 CAMERA_FPS = 15.0
@@ -324,7 +324,7 @@ class FakeHelloNode(Node):
         c, s = math.cos(a), math.sin(a)
         head = (x + c * bx - s * by, y + s * bx + c * by)
         vel = (c * vx - s * vy, s * vx + c * vy)
-        bottom = lift + GRASP_HEIGHT_ABOVE_LIFT - CLUB_DROP
+        bottom = lift + GRIPPER_TIP_ABOVE_LIFT - CLUB_DROP
         return head, vel, bottom
 
     def _physics(self):

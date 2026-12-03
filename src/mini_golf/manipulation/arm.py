@@ -20,15 +20,17 @@ configured maximum, so measure the speed actually reached (move_and_measure).
 import math
 import time
 
+from mini_golf.robot_specs import GRIPPER_TIP_ABOVE_LIFT, TUCK_MIN_TIP_HEIGHT
+
 SETTLE_TIME = 1.0           # s, pause after each move so the arm stops shaking
 WRIST_YAW_OUT = 0.0         # rad, joint_wrist_yaw straight out from the arm, away from the robot
                             # (the club is clear of the robot)
 
 # --- Basket limits ---
 # The basket on the base is in the way, so the arm can't go all the way down.
-# Placeholders: find the real values on the robot by lowering slowly
-# (stretch_xbox_controller / small steps) and noting where it gets close.
-MIN_LIFT = 0.4              # m, lowest joint_lift that clears the basket (TODO: measure)
+# MIN_LIFT measured on the robot: the club clears the basket while tucking with
+# the gripper tip at least TUCK_MIN_TIP_HEIGHT (80 cm) up = joint_lift 0.86 m.
+MIN_LIFT = TUCK_MIN_TIP_HEIGHT - GRIPPER_TIP_ABOVE_LIFT   # m, lowest joint_lift that clears the basket
 MIN_WRIST_PITCH = -1.57     # rad, lowest joint_wrist_pitch at the swing height (TODO: measure)
 
 # --- Tucked pose (club high and inside the robot; the pose to drive in) ---

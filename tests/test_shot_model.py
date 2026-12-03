@@ -113,3 +113,23 @@ def test_placement_hint():
     assert cal.placement_hint((-0.03, -0.90), head) == '3 cm forward, 5 cm further out'
     assert cal.placement_hint((0.02, -0.99), head) == '2 cm back, 4 cm closer in'
     assert cal.placement_hint(head, head) == 'no change'
+
+
+def test_calibration_guides_the_ball_20_cm_ahead_then_back():
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'scripts'))
+    cal = pytest.importorskip('calibrate_swing')
+    head = (-0.015, -0.954)
+    spot = cal.guide_spot(head, 0.20)
+    assert spot == pytest.approx((0.185, -0.954))
+    assert cal.guide_spot(head, 0.0) == head
+    # ball measured on the spot, slid back 20 cm -> starts at the club head
+    assert (spot[0] - 0.20, spot[1]) == pytest.approx(head)
+
+
+def test_from_base_link():
+    import math
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'scripts'))
+    cal = pytest.importorskip('calibrate_swing')
+    assert cal.from_base_link((0, 0, 0), (1, 2)) == pytest.approx((1, 2))
+    assert cal.from_base_link((1, 1, math.pi / 2), (-0.015, -0.954)) == pytest.approx(
+        (1 + 0.954, 1 - 0.015))

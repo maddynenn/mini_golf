@@ -53,8 +53,12 @@ def test_shot_pose_club_head_on_ball_facing_target(ball, target):
 
 
 def test_club_head_at_impact_from_measurements():
-    # end of the arm (0.1441 m + 0.2 m extension) + 24 in club, on the robot's right side
-    assert moving.CLUB_HEAD_AT_IMPACT[1] == pytest.approx(-(0.1441 + 0.2 + 0.6096))
+    # config/club.yaml (measure_club.py) if it exists, else the hand measurements
+    # (tests/test_club.py checks the formula: 0.1441 + 0.2 + 0.6096 out)
+    swing = pytest.importorskip('mini_golf.manipulation.swing')
+    from mini_golf.manipulation import club
+    assert moving.CLUB_HEAD_AT_IMPACT == pytest.approx(club.club_head_at_impact(swing.ARM_EXTENSION))
+    assert moving.CLUB_HEAD_AT_IMPACT[1] < -0.5             # on the robot's right side
 
 
 def test_shot_pose_ball_on_target():
@@ -62,12 +66,18 @@ def test_shot_pose_ball_on_target():
         moving.shot_pose((1.0, 1.0), (1.0, 1.0))
 
 
-def test_swing_height_leaves_one_inch_under_club():
+def test_swing_height_puts_gripper_tip_at_swing_tip_height():
     swing = pytest.importorskip('mini_golf.manipulation.swing')
     from mini_golf import robot_specs as rs
-    club_bottom = swing.LIFT_HEIGHT + rs.GRASP_HEIGHT_ABOVE_LIFT - rs.CLUB_DROP
-    assert club_bottom == pytest.approx(0.0254)
-    assert swing.LIFT_HEIGHT == pytest.approx(0.3298, abs=1e-4)
+    assert swing.LIFT_HEIGHT + rs.GRIPPER_TIP_ABOVE_LIFT == pytest.approx(rs.SWING_TIP_HEIGHT)
+    club_bottom = swing.LIFT_HEIGHT + rs.GRIPPER_TIP_ABOVE_LIFT - rs.CLUB_DROP
+    assert 0.0 < club_bottom < 0.05            # off the floor, below the ball's middle
+
+
+def test_basket_limit_keeps_gripper_tip_at_80_cm():
+    from mini_golf import robot_specs as rs
+    assert arm.MIN_LIFT + rs.GRIPPER_TIP_ABOVE_LIFT == pytest.approx(0.80)
+    assert arm.LIFT_TOP >= arm.MIN_LIFT        # the tuck raises at least that high
 
 
 def test_clamp_allows_lower_swing_lift():

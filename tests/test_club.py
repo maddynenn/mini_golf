@@ -55,3 +55,19 @@ def test_face_angle_points_forward(along, expected):
     a = club.face_angle_from((0.0, -1.0), along)
     assert a == pytest.approx(expected, abs=0.01)
     assert math.cos(a) > 0
+
+
+def test_head_from_ball_placed_20_cm_ahead():
+    # measure_club.py: ball 20 cm in front (+x) of touching the club face
+    head = club.formula_point(0.2)
+    ball = (head[0] + 0.20, head[1])
+    assert club.head_from_ball(ball, 0.20) == pytest.approx(head)
+    assert club.head_from_ball(ball) == pytest.approx(ball)        # ahead=0: touching
+
+
+def test_face_angle_unchanged_by_the_20_cm_offset():
+    middle, along = (0.0, -0.95), (0.0099, -1.05)                  # slid ~10 cm along a tilted face
+    shifted = [club.head_from_ball((p[0] + 0.20, p[1]), 0.20) for p in (middle, along)]
+    assert club.face_angle_from(*shifted) == pytest.approx(club.face_angle_from(middle, along))
+    raw = [(p[0] + 0.20, p[1]) for p in (middle, along)]           # the script uses raw readings
+    assert club.face_angle_from(*raw) == pytest.approx(club.face_angle_from(middle, along))

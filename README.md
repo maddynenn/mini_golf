@@ -115,7 +115,7 @@ What happens, in order:
 3. **Line up**: drives so it faces the target with the ball about 0.95 m off its
    **right** side, where the club head passes. It goes around the ball on the way.
 4. **Swing**: arm out, club turned to the backswing side while still high, lowered
-   to 1 inch above the floor (so it never comes down on the ball), through the ball,
+   until the gripper tip is 43 cm above the floor (so it never comes down on the ball), through the ball,
    then raised and tucked again.
 
 The robot never drives with the club out: every drive and base turn first checks
@@ -143,6 +143,7 @@ All of these need T1 running. The ones that look for the ball also need T2.
 | `python3 ~/mini_golf/scripts/measure_club.py` | Measure where the club head is at impact for several arm extensions (you place the ball against the club face each time); writes `config/club.yaml` |
 | `python3 ~/mini_golf/scripts/run_obstacle_map.py [--seconds 10] [--no-turn]` | Build the obstacle map from the lidar (and the map on the real course), turning once; saves a picture to `output/obstacles/grid.png` |
 | `python3 ~/mini_golf/scripts/run_help.py [--choices y n]` | Test asking for help: stop, tuck the club, log `HELP NEEDED` and wait for a key press |
+| `python3 ~/mini_golf/scripts/give_club.py` | Give the robot the club: arm up to the tuck height, gripper outward, claw open 3 s (`--open-time` to change), close, tuck |
 | `python3 ~/mini_golf/scripts/run_tuck.py` | Tuck the club (high and inside, the pose to drive in) from any arm pose |
 | `python3 ~/mini_golf/scripts/check_localization.py` | Real course: does the lidar scan line up with the map? |
 | `python3 ~/mini_golf/scripts/set_target.py [--once]` | Real course: save each RViz "Publish Point" click as the target (`set_hole.py` is the old name and still works) |
@@ -170,7 +171,7 @@ Without the robot:
 |---|---|
 | Test or real mode, target position | `config/course.yaml` |
 | Target size and colour (bowling pin) | `target_shape` in `config/course.yaml` |
-| Club length (24 in), club height (16 in), gap under the club (1 in) | `CLUB_REACH`, `CLUB_DROP`, `CLUB_CLEARANCE` in `src/mini_golf/robot_specs.py` |
+| Club length (24 in), club height (16 in), gripper tip height at the swing (43 cm) and when tucking (at least 80 cm) | `CLUB_REACH`, `CLUB_DROP`, `SWING_TIP_HEIGHT`, `TUCK_MIN_TIP_HEIGHT` in `src/mini_golf/robot_specs.py` |
 | Measured club head position at impact (overrides the club length above) | `config/club.yaml`, written by `measure_club.py` |
 | How far the ball rolls for each swing speed, and how straight | `config/swing_calibration.yaml`, written by `calibrate_swing.py` |
 | Swing angles, arm extension, downswing speed and its limits | top of `src/mini_golf/manipulation/swing.py` |
@@ -193,7 +194,7 @@ Without the robot:
 | Real course: robot drives confidently to the wrong place, or past the ball | Not localized. Set **2D Pose Estimate** again and rerun `check_localization.py`. |
 | Nav2: `collision ahead` / `failed to make progress`, robot wanders | Restart T1 after any change to `config/nav2_params.yaml`. |
 | Lines up on something that isn't the ball | Look at `output/debug/debug_color.png`. Other white things on the floor can be mistaken for the ball; move them away. |
-| `Clamped {'joint_lift': 0.3298...} -> {'joint_lift': 0.4} to avoid the basket` during startup | Normal: the arm stays above the basket until it's out for the swing. |
+| `Clamped {'joint_lift': 0.49} -> {'joint_lift': 0.86} to avoid the basket` during startup | Normal: the arm stays above the basket until it's out for the swing. |
 
 ---
 

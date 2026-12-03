@@ -1,0 +1,10 @@
+# Swing calibration: roll distance = k * speed^2 (speed = downswing wrist speed, rad/s).
+# Written by scripts/calibrate_swing.py (11 shots).
+k: 0.42075               # m per (rad/s)^2
+decel: 0.10255            # m/s^2, rolling deceleration on this floor
+direction_bias: 0.47729  # rad, mean direction relative to the robot's heading
+direction_sd: 0.09162    # rad, its standard deviation
+distance_sd: 0.77874      # relative standard deviation of the distance
+min_speed: 1.00          # rad/s, the calibrated range
+max_speed: 2.50
+shots: 11

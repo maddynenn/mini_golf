@@ -32,14 +32,14 @@ from collections import namedtuple
 
 from mini_golf.manipulation import arm, club
 from mini_golf.manipulation.arm import SETTLE_TIME, move
-from mini_golf.robot_specs import CLUB_CLEARANCE, CLUB_DROP, GRASP_HEIGHT_ABOVE_LIFT
+from mini_golf.robot_specs import GRIPPER_TIP_ABOVE_LIFT, SWING_TIP_HEIGHT
 
 # --- Tunables ---
 ARM_EXTENSION = 0.2         # m, wrist_extension
-# Lift so the bottom of the club is CLUB_CLEARANCE (1 in) above the floor:
-# grasp height = clearance + club drop (16 in); grasp is 0.102 m above the lift.
-# = 0.0254 + 0.4064 - 0.102 = 0.330 m. (It was 0.549, which left the club ~9.6 in up.)
-LIFT_HEIGHT = CLUB_CLEARANCE + CLUB_DROP - GRASP_HEIGHT_ABOVE_LIFT
+# Lift so the gripper tip is SWING_TIP_HEIGHT (robot_specs, now 41 cm) above the floor, measured on
+# the robot: = 0.41 + 0.06 = 0.47 m. (It was 0.330, tip at 27 cm: the club hit the floor.)
+# With the 16 in club that leaves ~0.4 cm under the club head (just clears, as measured).
+LIFT_HEIGHT = SWING_TIP_HEIGHT - GRIPPER_TIP_ABOVE_LIFT
 # LIFT_HEIGHT is below arm.MIN_LIFT (the basket limit for a tucked-in arm), so the
 # swing allows down to this. It's only used after the arm is extended and the club
 # is turned out, away from the robot. TODO: check on the robot that nothing touches.

@@ -1,0 +1,12 @@
+# Club head at impact (wrist yaw 0, swing height), in base_link (m):
+# where the ball's centre is when the club face touches it.
+# Written by scripts/measure_club.py (5 points).
+# manipulation/club.py fits a straight line through these points.
+impact_points:
+  - {extension: 0.050, x: -0.0090, y: -0.5823}
+  - {extension: 0.150, x: -0.0091, y: -0.6893}
+  - {extension: 0.200, x: -0.0062, y: -0.7472}
+  - {extension: 0.300, x: -0.0057, y: -0.8459}
+  - {extension: 0.450, x: -0.0138, y: -0.9866}
+# Direction the club face pushes the ball (rad in base_link, 0 = forward).
+face_angle: 0.0651

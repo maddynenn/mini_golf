@@ -88,6 +88,14 @@ def save(model, path=paths.CLUB_FILE, note=''):
         f.write('\n'.join(lines) + '\n')
 
 
+def head_from_ball(ball_xy, ahead=0.0):
+    """Club head at impact (x, y) from a ball measured `ahead` m in front (+x of
+    base_link) of where it would touch the middle of the club face. measure_club.py
+    puts the ball there because the robot blocks the camera's view of a ball
+    touching the club. ahead=0: the ball touches the face."""
+    return (float(ball_xy[0]) - ahead, float(ball_xy[1]))
+
+
 def face_angle_from(middle, along):
     """Push direction (rad, base_link) of a club face, from the ball touching its
     middle and then slid along it (both (x, y)): perpendicular to the face, the

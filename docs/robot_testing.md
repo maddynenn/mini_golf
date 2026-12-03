@@ -207,7 +207,7 @@ python3 ~/mini_golf/scripts/run_startup.py
 The robot homes (~30 s) and stows. It then lifts and extends the arm, turns the
 gripper outward, opens the claw for 2 s and closes it, raises the arm to the top,
 and turns the gripper to the front and then inward. The last log line is
-`Startup: done`. A `Clamped {'joint_lift': 0.3298...} -> {'joint_lift': 0.4}`
+`Startup: done`. A `Clamped {'joint_lift': 0.49} -> {'joint_lift': 0.86}`
 warning near the start is normal: the arm stays above the basket until it's out
 for the swing. Check the arm never touches the basket on the base.
 
@@ -354,9 +354,9 @@ python3 ~/mini_golf/scripts/run_swing.py
 
 If the club isn't tucked it tucks first. Then the arm extends, the club turns to
 the backswing side (towards the robot's back) while it is still high, the arm
-lowers until the club is 1 in above the floor, and the wrist swings through the
+lowers until the gripper tip is 43 cm above the floor, and the wrist swings through the
 ball. Afterwards the club rises first and then tucks (high and inside). The
-swing goes lower than startup's basket limit (lift 0.33 m). The first time, run
+swing goes lower than startup's basket limit (lift 0.49 m, below the 0.86 m limit). The first time, run
 
 ```bash
 python3 ~/mini_golf/scripts/run_swing.py --stop-before-downswing

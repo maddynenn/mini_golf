@@ -239,3 +239,18 @@ def test_tracking_hooks_run_around_the_downswing_while_the_arm_is_still():
     assert names[i_track - 1] == {'joint_wrist_yaw': swing.IMPACT_YAW}   # downswing, then track
     assert names[i_track + 1] == {'joint_lift': arm.LIFT_TOP}            # then raise and tuck
     assert result.after == 'the track'
+
+
+# --- giving the robot the club ---
+
+@pytest.mark.parametrize('start', [STOWED, TUCKED])
+def test_hand_over_club_raises_opens_closes_then_tucks(start):
+    node = FakeArmNode(start)
+    assert startup.hand_over_club(node) is True
+    assert node.moves[:4] == [
+        {'joint_lift': arm.LIFT_TOP},
+        {'joint_wrist_yaw': arm.WRIST_YAW_OUT},
+        {'joint_gripper_finger_left': startup.GRIPPER_OPEN},
+        {'joint_gripper_finger_left': startup.GRIPPER_CLOSED}]
+    assert arm.is_tucked(node)
+

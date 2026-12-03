@@ -157,7 +157,9 @@ tape, 2–3 boxes taller than 17 cm, and a laptop to note the numbers.
    ros2 topic hz /scan_filtered          # ~7-10 Hz
    ros2 topic hz /camera/color/image_raw # ~15 Hz
    ```
-6. Put the club in the gripper. Mark the robot's position on the floor with
+6. Put the club in the gripper: run `python3 ~/mini_golf/scripts/give_club.py`
+   (the arm rises, the claw faces out and opens for 3 s, then closes and tucks).
+   Mark the robot's position on the floor with
    tape (a cross under the middle of the base and a line for its heading), so
    you can measure positions in `base_link`: x forward, y left, from the middle
    of the base.
@@ -184,7 +186,7 @@ python3 ~/mini_golf/scripts/run_swing.py
 Watch the order:
 1. The arm extends.
 2. The club turns to the robot's **back** while still high.
-3. Only then does it lower to about 1 inch above the floor.
+3. Only then does it lower until the gripper tip is 43 cm above the floor (lift 0.49 m).
 4. It swings forward.
 5. **It rises first**, then turns in and tucks.
 
@@ -198,7 +200,7 @@ python3 ~/mini_golf/scripts/run_swing.py --stop-before-downswing
 ```
 - The club lowers at the backswing side, and the terminal waits.
 - Check the club doesn't touch the ball, base, basket or floor. Look from the
-  side: the club bottom should be about 2.5 cm (1 in) up.
+  side: the gripper tip should be 43 cm up and the club head just off the floor.
 - Press Enter: it rises and tucks without hitting.
 
 **D. Basket limits:** with the arm tucked, lower the lift slowly by hand or in
@@ -309,12 +311,20 @@ python3 ~/mini_golf/scripts/measure_club.py
 1. `Keep the ball away from the club`: press Enter. The club lowers at the
    backswing side and turns slowly to straight out.
 2. For each of 5 extensions: `Take the ball away from the club` (from the
-   second one on), then `Extension E m: place the ball touching the middle of
-   the club face, on its front side`. Place it there and press Enter. It logs
-   `Extension E m: club head at (x, y) in base_link; hand measurements say
-   (...), D cm off`.
+   second one on), then `Extension E m: place the ball in line with the middle
+   of the club face, 20 cm in front of it`. The robot hides a ball that touches
+   the club from the camera, so put it **20 cm forward (+x, towards the robot's
+   front)**, measured straight forward from the club face to the near side of
+   the ball, level with the middle of the face. Press Enter. It logs
+   `Extension E m: ball at (...) -> club head at (x, y) in base_link; hand
+   measurements say (...), D cm off`. The 20 cm is taken off x for you: the
+   ball reads about 0.185, the club head about −0.015.
 3. At 0.20 m: `Slide the ball ~10 cm along the club face, towards the club's
-   end`. Do that and press Enter. It logs the face angle.
+   end, keeping it 20 cm in front of the face`. Do that and press Enter. It logs
+   the face angle (the 20 cm doesn't change it).
+
+   To place the ball against the club instead (if the camera can see it), run
+   `measure_club.py --ahead 0`.
 4. `Take the ball away`. The club rises and tucks. The fit is logged
    (`Fit slope: ... (expected about -1)`) and `config/club.yaml` is written.
 
@@ -383,9 +393,16 @@ from 3.6:
 ```bash
 python3 ~/mini_golf/scripts/calibrate_swing.py --speeds 1 1.5 2 2.5 --repeats 3
 ```
-1. For each shot: `Place the ball where the club head hits ...`. Place it, press
-   Enter. It measures and tells you how to move it (`Ball is N cm off: move it
-   ...`) until it's within 2 cm (`Ball in place`).
+1. For each shot: the robot hides the spot where the club head hits from the
+   camera, so the ball is placed **20 cm in front of it (+x, towards the robot's
+   front)** first. `Place the ball D m out on the robot's right side, 20 cm in
+   front of where the club head hits ...`. Place it, press Enter. It measures and
+   tells you how to move it (`Ball is N cm off: move it ...`) until it's within
+   2 cm (`Ball in place`). Then `Now slide the ball straight back 20 cm ...`:
+   slide it straight back 20 cm (a ruler on the floor helps) and press Enter. The
+   shot's start is the camera's position minus the 20 cm; the tracker picks the
+   ball up once it rolls into view. (`--ahead 0` = place it on the hit spot
+   directly, if the camera can see it.)
 2. Step back. The robot swings and follows the ball, then logs `Shot k: speed S
    rad/s ...: stopped, D m, A deg from straight ahead`. Fetch the ball.
 3. Type `s` at a prompt to stop early: it still fits what it has.
@@ -459,7 +476,7 @@ named in the last column (section 6), and into `PLAN.md`.
 | # | What | From | Value | Goes into |
 |---|---|---|---|---|
 | 1 | Club clears ball, base, basket and floor when lowered? (yes/no, notes) | 3.1 B–C | | `swing.LOWER_YAW` / `LIFT_HEIGHT` if not |
-| 2 | Lowest lift that clears the basket with the arm tucked (m) | 3.1 D | | `arm.MIN_LIFT` (now 0.4) |
+| 2 | Lowest lift that clears the basket with the arm tucked (m) | 3.1 D | | `arm.MIN_LIFT` (now 0.86: gripper tip 80 cm up) |
 | 3 | Lowest wrist pitch at swing height (rad) | 3.1 D | | `arm.MIN_WRIST_PITCH` (now −1.57) |
 | 4 | Smallest safe tucked extension (m), or "0.2 is the minimum" | 3.1 D | | `arm.TUCK_EXTENSION` (now 0.2) |
 | 5 | Measured downswing speed (peak / at impact, rad/s) at asked 0.5, 1, 2, 3, and default | 3.3 | 0.5: / 1: / 2: / 3: / default: | `PLAN.md` M1 |

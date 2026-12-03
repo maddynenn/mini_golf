@@ -13,13 +13,17 @@ What happens:
 1. The club is lowered to swing height turned to the backswing side, then
    turned slowly to the impact angle (wrist yaw 0, straight out). Keep the ball
    away until asked.
-2. For each extension: the arm moves there, the head looks at the club head,
-   and you are asked to place the ball touching the middle of the club face, on
-   its front side (the side it hits towards), and press Enter. The camera
-   measures the ball in base_link (median of 10 frames).
+2. For each extension: the arm moves there, the head looks at the spot, and you
+   are asked to place the ball in line with the middle of the club face, BALL_AHEAD
+   (20 cm) in front of it (+x, towards the robot's front), and press Enter. Measure
+   the 20 cm from the club face to the near side of the ball, straight forward. (A
+   ball touching the club is hidden from the camera by the robot.) The camera
+   measures the ball in base_link (median of 10 frames) and BALL_AHEAD is taken
+   off x to get where the ball would touch the face. --ahead 0 = the ball touches
+   the face.
 3. At the swing's extension (swing.ARM_EXTENSION) you are also asked to slide
-   the ball ~10 cm along the face, still touching it: that gives the direction
-   the face pushes the ball.
+   the ball ~10 cm along the face, still the same distance in front of it: that
+   gives the direction the face pushes the ball (the 20 cm doesn't change it).
 4. The club is raised and tucked, and the points are written to
    config/club.yaml (unless --no-save), with how far they are from the hand
    measurements.
@@ -37,6 +41,7 @@ from mini_golf.ros_utils import run_node
 
 EXTENSIONS = [0.05, 0.15, swing.ARM_EXTENSION, 0.3, 0.45]   # m
 TURN_SPEED = 0.5            # rad/s, turning the lowered club to the impact angle
+BALL_AHEAD = 0.20           # m, ball placed this far in front (+x) of touching the club face
 MEASURE_FRAMES = 10
 MAX_SPREAD = 0.02           # m, warn if the readings spread more than this
 
@@ -53,7 +58,7 @@ def measure(node, label):
     return m
 
 
-def measure_club(node, extensions, save):
+def measure_club(node, extensions, save, ahead=BALL_AHEAD):
     log = node.get_logger()
     ball_detector.setup(node)
     if prompt(node, 'Keep the ball away from the club: it is about to be lowered') is None:
@@ -63,26 +68,33 @@ def measure_club(node, extensions, save):
     arm.move(node, {'joint_wrist_yaw': arm.WRIST_YAW_OUT}, velocity=TURN_SPEED,
              min_lift=swing.SWING_MIN_LIFT)               # to the impact angle, slowly
 
+    if ahead > 0:
+        where = (f'place the ball in line with the middle of the club face, {ahead * 100:.0f} cm in '
+                 'front of it (towards the robot\'s front; club face to the near side of the ball)')
+    else:
+        where = 'place the ball touching the middle of the club face, on its front side'
     points, face_angle = [], None
     for i, e in enumerate(extensions):
         if i > 0 and prompt(node, 'Take the ball away from the club') is None:
             break
         arm.move(node, {'wrist_extension': e}, min_lift=swing.SWING_MIN_LIFT)
         fx, fy = club.formula_point(e)
-        head.look_at(node, (fx, fy, 0.0), 'base_link')
-        if prompt(node, f'Extension {e:.2f} m: place the ball touching the middle of the '
-                        'club face, on its front side') is None:
+        head.look_at(node, (fx + ahead, fy, 0.0), 'base_link')       # where the ball goes
+        if prompt(node, f'Extension {e:.2f} m: {where}') is None:
             break
         m = measure(node, f'extension {e:.2f}')
         if m is None:
             continue
-        points.append((e, m.x, m.y))
-        log.info(f'Extension {e:.2f} m: club head at ({m.x:.3f}, {m.y:.3f}) in base_link; hand '
-                 f'measurements say ({fx:.3f}, {fy:.3f}), {math.hypot(m.x - fx, m.y - fy) * 100:.1f} '
-                 f'cm off')
+        hx, hy = club.head_from_ball((m.x, m.y), ahead)
+        points.append((e, hx, hy))
+        log.info(f'Extension {e:.2f} m: ball at ({m.x:.3f}, {m.y:.3f}) -> club head at '
+                 f'({hx:.3f}, {hy:.3f}) in base_link; hand measurements say ({fx:.3f}, {fy:.3f}), '
+                 f'{math.hypot(hx - fx, hy - fy) * 100:.1f} cm off')
         if abs(e - swing.ARM_EXTENSION) < 1e-6:
+            keep = (f'keeping it {ahead * 100:.0f} cm in front of the face' if ahead > 0
+                    else 'keeping it touching the face')
             if prompt(node, 'Slide the ball ~10 cm along the club face, towards the club\'s '
-                            'end, keeping it touching the face') is None:
+                            f'end, {keep}') is None:
                 break
             m2 = measure(node, 'along the face')
             if m2 is not None and math.hypot(m2.x - m.x, m2.y - m.y) > 0.03:
@@ -113,6 +125,9 @@ if __name__ == '__main__':
     p = argparse.ArgumentParser(description='Measure the club head position at impact.')
     p.add_argument('--extensions', nargs='+', type=float, default=EXTENSIONS,
                    help=f'arm extensions to measure at (m), default {EXTENSIONS}')
+    p.add_argument('--ahead', type=float, default=BALL_AHEAD,
+                   help=f'm the ball is placed in front (+x) of the club face, default {BALL_AHEAD}; '
+                        '0 = touching it')
     p.add_argument('--no-save', action='store_true', help="don't write config/club.yaml")
     a = p.parse_args()
-    run_node('measure_club', measure_club, a.extensions, not a.no_save)
+    run_node('measure_club', measure_club, a.extensions, not a.no_save, a.ahead)
