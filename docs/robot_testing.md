@@ -353,6 +353,19 @@ localization check and stops with `Not localized` if it fails; in test mode it l
 
 ---
 
+## Asking for help
+
+When the game needs a person (a ball it can't find or can't play), it stops the
+base, tucks the club, logs `HELP NEEDED: ...` and waits for a key press in the
+terminal it was started from. Test that on its own:
+
+```bash
+python3 ~/mini_golf/scripts/run_help.py               # press Enter to continue
+python3 ~/mini_golf/scripts/run_help.py --choices y n # type y or n, then Enter
+```
+
+The message is repeated every 30 s while it waits.
+
 ## Stopping
 
 Ctrl-C in T1 and T2. If the navigation launch doesn't exit after ~10 s (Nav2's

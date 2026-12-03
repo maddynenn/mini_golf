@@ -224,7 +224,7 @@ Update this table as work progresses.
 | F1 | Rename hole to target; world-frame helper; pin description in config | Code ready | | Branch `gp-f1-target-rename`. Nothing new to test on the robot; `set_target.py` and `play.py` get exercised in later sessions |
 | F2 | Obstacle world model (map + remembered lidar) | Not started | | |
 | F3 | Offline game simulator | Not started | | Needed by most offline tests |
-| F4 | Asking for help (log + key press) | Not started | | |
+| F4 | Asking for help (log + key press) | Code ready | | Branch `gp-f4-help`. Test with `run_help.py` |
 | F5 | Game log (per-stroke record) | Not started | | |
 | M1 | Swing speed control | Code ready | | Branch `gp-m1-swing-speed`. Blocks M4 and real shot strength. Test with `run_swing.py --speed S` |
 | M2 | Safe club lowering, tuck, "is tucked" guard | Code ready | | Branch `gp-m2-safe-swing`. Fixes the club landing on the ball. Test with `run_swing.py [--stop-before-downswing]`, `run_tuck.py` |
@@ -459,15 +459,20 @@ if you change them.
 
 #### F4. Asking for help
 
-- **Build:** `src/mini_golf/game/help.py`.
-  - `ask_for_help(node, reason, choices=None)`: tuck and stop first (via M2),
-    log `HELP NEEDED: <reason>` at ERROR level, print the same to stdout, then
-    wait for a key press on stdin. Enter means continue; with `choices`, for
-    example `y`/`n`, it returns the choice.
-  - Read stdin in a plain thread so ROS keeps spinning. Repeat the message every
-    30 s while waiting. Ctrl-C still ends the program.
-  - F3's fake answers automatically.
-- **Offline test:** unit test with a fake stdin.
+- **Built:** `src/mini_golf/game/help.py`.
+  - `prompt(node, message, choices=None)` logs the message and waits for a line
+    on stdin.
+    - It returns `''` for Enter, or one of `choices` (it asks again otherwise).
+    - It returns `None` if stdin is closed.
+    - It is used for "place the ball and press Enter" in the R1 scripts, with no
+      safety moves.
+  - `ask_for_help(node, reason, choices=None)`: stops the base (if a cmd_vel
+    publisher exists), tucks the club if it isn't safe, logs `HELP NEEDED:
+    <reason>` at ERROR level, then `prompt()`.
+  - stdin is read in a thread, and the message is repeated every 30 s. F3's fake
+    can pass `input_fn`.
+- **Offline test** (done, `tests/test_help.py`): Enter, choices with a retry,
+  closed stdin, the reminder, and tucking before asking.
 - **Robot test:** part of any session: `scripts/run_help.py` asks, waits, and
   logs the answer.
 

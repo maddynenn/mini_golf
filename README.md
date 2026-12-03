@@ -137,6 +137,7 @@ All of these need T1 running. The ones that look for the ball also need T2.
 | `python3 ~/mini_golf/scripts/run_scan.py` | Look around (and turn the base) until the ball is found |
 | `python3 ~/mini_golf/scripts/run_line_up.py` | Find the ball and line up beside it; **no swing**. Add `--ball X Y` to skip finding it |
 | `python3 ~/mini_golf/scripts/run_swing.py [--speed S] [--stop-before-downswing]` | Only the swing, with the robot already next to the ball. `--speed` sets the downswing's wrist speed (rad/s, how hard it hits) and the measured speed is logged. `--stop-before-downswing` lowers the club, waits for Enter, then tucks without hitting |
+| `python3 ~/mini_golf/scripts/run_help.py [--choices y n]` | Test asking for help: stop, tuck the club, log `HELP NEEDED` and wait for a key press |
 | `python3 ~/mini_golf/scripts/run_tuck.py` | Tuck the club (high and inside, the pose to drive in) from any arm pose |
 | `python3 ~/mini_golf/scripts/check_localization.py` | Real course: does the lidar scan line up with the map? |
 | `python3 ~/mini_golf/scripts/set_target.py [--once]` | Real course: save each RViz "Publish Point" click as the target (`set_hole.py` is the old name and still works) |
@@ -198,7 +199,8 @@ src/mini_golf/        the code
                       (odom_drive.py), small direct base moves (base.py), telling Nav2
                       where the ball is (ball_obstacle.py), localization check (localization.py)
   manipulation/       startup.py, swing.py, arm.py (keeps the arm off the basket; tuck)
-  game/               course.py (mode, target), shot.py (where to stand), play.py (the full shot)
+  game/               course.py (mode, target), shot.py (where to stand), play.py (the full shot),
+                      help.py (asking a person: log a message, wait for a key press)
   devtools/           planning.py (path planning without the robot)
   robot_specs.py      measurements of the robot and the club
   paths.py, ros_utils.py   where files are; small ROS helpers
