@@ -95,7 +95,7 @@ def near_impact(joints, margin=0.5):
 @pytest.mark.parametrize('start', [TUCKED, STOWED, AFTER_SWING])
 def test_swing_order_is_safe(start):
     node = FakeArmNode(start)
-    assert swing.swing(node) is True
+    assert swing.swing(node).swung is True
     downswing = next(i for i, m in enumerate(node.moves)
                      if m.get('joint_wrist_yaw') == swing.IMPACT_YAW
                      and node.history[i - 1]['joint_lift'] == swing.LIFT_HEIGHT)
@@ -118,7 +118,7 @@ def test_swing_called_off_by_the_check_does_not_hit():
         checked.append(dict(node.joints))
         return False
 
-    assert swing.swing(node, check=check) is False
+    assert swing.swing(node, check=check).swung is False
     assert checked and checked[0]['joint_lift'] == swing.LIFT_HEIGHT       # club was lowered
     assert all(m.get('joint_wrist_yaw') != swing.IMPACT_YAW for m in node.moves)
     assert arm.is_tucked(node)
@@ -153,3 +153,70 @@ def test_go_to_does_not_drive_when_the_guard_refuses(monkeypatch):
     node = FakeArmNode(AFTER_SWING)
     assert goal.go_to(node, 1.0, 2.0, 0.0) is False
     assert 'navigation' not in node.modes
+
+
+# --- swing speed (M1) ---
+
+def test_move_without_speed_sends_plain_positions():
+    node = FakeArmNode(TUCKED)
+    arm.move(node, {'joint_wrist_yaw': 1.0})
+    assert node.goals == [{'joint_wrist_yaw': 1.0}]
+
+
+def test_move_with_speed_sends_position_velocity_acceleration():
+    node = FakeArmNode(TUCKED)
+    arm.move(node, {'joint_wrist_yaw': 1.0}, velocity=2.0)
+    arm.move(node, {'joint_wrist_yaw': 0.5}, velocity=2.0, acceleration=8.0)
+    assert node.goals == [{'joint_wrist_yaw': (1.0, 2.0)}, {'joint_wrist_yaw': (0.5, 2.0, 8.0)}]
+
+
+def test_move_with_speed_still_clamps_to_the_basket():
+    node = FakeArmNode(TUCKED)
+    arm.move(node, {'joint_lift': 0.1}, velocity=0.1)
+    assert node.goals == [{'joint_lift': (arm.MIN_LIFT, 0.1)}]
+
+
+def test_downswing_speed_is_sent_and_limited():
+    node = FakeArmNode(TUCKED)
+    swing.downswing(node, speed=2.0)
+    swing.downswing(node, speed=99.0)
+    swing.downswing(node, speed=0.0)
+    swing.downswing(node)                              # default: no velocity field
+    assert [g['joint_wrist_yaw'] for g in node.goals] == [
+        (swing.IMPACT_YAW, 2.0), (swing.IMPACT_YAW, swing.MAX_DOWNSWING_SPEED),
+        (swing.IMPACT_YAW, swing.MIN_DOWNSWING_SPEED), swing.IMPACT_YAW]
+
+
+def test_swing_passes_the_speed_to_the_downswing_only():
+    node = FakeArmNode(TUCKED)
+    result = swing.swing(node, speed=1.5)
+    with_speed = [g for g in node.goals if isinstance(g.get('joint_wrist_yaw'), tuple)]
+    assert with_speed == [{'joint_wrist_yaw': (swing.IMPACT_YAW, 1.5)}]
+    assert result.swung and result.motion is None       # not measured
+
+
+def test_measured_swing_returns_a_motion_summary():
+    node = FakeArmNode(TUCKED)
+    result = swing.swing(node, speed=1.5, measure=True)
+    assert result.swung and set(result.motion) == {'duration', 'peak_speed', 'speed_at'}
+    assert arm.is_tucked(node)
+
+
+def test_motion_summary_speed_at_impact_and_peak():
+    # wrist from -1.5 to 1.0 rad: speed ramps 0 -> 3 -> 1 rad/s
+    samples = [(0.0, -1.5, 0.0), (0.4, -0.6, 3.0), (0.6, 0.2, 2.0), (1.0, 1.0, 1.0)]
+    m = arm.motion_summary(samples, through=0.0)
+    assert m['duration'] == pytest.approx(1.0)
+    assert m['peak_speed'] == pytest.approx(3.0)
+    assert m['speed_at'] == pytest.approx(3.0 + (0.6 / 0.8) * (2.0 - 3.0))   # 2.25 at yaw 0
+
+
+def test_motion_summary_without_velocity_uses_the_slope():
+    nan = float('nan')
+    samples = [(0.0, -1.0, nan), (0.5, 1.0, nan)]
+    m = arm.motion_summary(samples, through=0.0)
+    assert m['peak_speed'] is None and m['speed_at'] == pytest.approx(4.0)
+
+
+def test_motion_summary_empty():
+    assert arm.motion_summary([]) == {'duration': None, 'peak_speed': None, 'speed_at': None}

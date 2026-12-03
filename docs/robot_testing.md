@@ -280,9 +280,19 @@ python3 ~/mini_golf/scripts/run_swing.py --stop-before-downswing
 ```
 
 which stops with the club lowered: check it clears the ball, the base, the basket
-and the floor, then press Enter to tuck without hitting. Expect a `move_to_pose
-has no duration arg; using default speed` warning: the installed hello_helpers
-can't speed up the downswing yet.
+and the floor, then press Enter to tuck without hitting.
+
+How hard it hits is the wrist speed in the downswing. Without `--speed` it uses
+the driver's default; with it, the speed in rad/s (limited to
+`MAX_DOWNSWING_SPEED` in `swing.py`), and optionally `--accel` in rad/s²:
+
+```bash
+python3 ~/mini_golf/scripts/run_swing.py --speed 2.0
+```
+
+Each run logs `downswing: asked ...; measured peak ... rad/s, at impact ... rad/s,
+took ... s`, read from `/joint_states`. If the measured speed doesn't rise when
+`--speed` does, stretch_body is limiting it.
 
 To tuck the club from any pose (and see whether it counts as tucked):
 

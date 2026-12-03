@@ -135,7 +135,7 @@ All of these need T1 running. The ones that look for the ball also need T2.
 | `python3 ~/mini_golf/scripts/run_detection.py` | Tilt the head down, save what the camera sees to `output/debug/`, print the ball position 5 times |
 | `python3 ~/mini_golf/scripts/run_scan.py` | Look around (and turn the base) until the ball is found |
 | `python3 ~/mini_golf/scripts/run_line_up.py` | Find the ball and line up beside it; **no swing**. Add `--ball X Y` to skip finding it |
-| `python3 ~/mini_golf/scripts/run_swing.py [--stop-before-downswing]` | Only the swing, with the robot already next to the ball. `--stop-before-downswing` lowers the club, waits for Enter, then tucks without hitting |
+| `python3 ~/mini_golf/scripts/run_swing.py [--speed S] [--stop-before-downswing]` | Only the swing, with the robot already next to the ball. `--speed` sets the downswing's wrist speed (rad/s, how hard it hits) and the measured speed is logged. `--stop-before-downswing` lowers the club, waits for Enter, then tucks without hitting |
 | `python3 ~/mini_golf/scripts/run_tuck.py` | Tuck the club (high and inside, the pose to drive in) from any arm pose |
 | `python3 ~/mini_golf/scripts/check_localization.py` | Real course: does the lidar scan line up with the map? |
 | `python3 ~/mini_golf/scripts/set_target.py [--once]` | Real course: save each RViz "Publish Point" click as the target (`set_hole.py` is the old name and still works) |
@@ -162,7 +162,7 @@ Without the robot:
 | Test or real mode, target position | `config/course.yaml` |
 | Target size and colour (bowling pin) | `target_shape` in `config/course.yaml` |
 | Club length (24 in), club height (16 in), gap under the club (1 in) | `CLUB_REACH`, `CLUB_DROP`, `CLUB_CLEARANCE` in `src/mini_golf/robot_specs.py` |
-| Swing angles and arm extension | top of `src/mini_golf/manipulation/swing.py` |
+| Swing angles, arm extension, downswing speed and its limits | top of `src/mini_golf/manipulation/swing.py` |
 | Tucked pose, basket limits | top of `src/mini_golf/manipulation/arm.py` |
 | Claw open time and angles, startup arm moves | top of `src/mini_golf/manipulation/startup.py` |
 | Ball colour threshold (white) | `WHITE_LOWER` / `WHITE_UPPER` in `src/mini_golf/perception/ball_detector.py` |

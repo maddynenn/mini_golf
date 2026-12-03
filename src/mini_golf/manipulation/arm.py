@@ -4,11 +4,20 @@ Every arm/wrist/gripper move in startup.py and swing.py goes through move(),
 which clamps the pose to the basket limits below and pauses afterwards so the
 arm stops shaking before the next move.
 
+    move(node, pose, velocity=, acceleration=)   blocking move at a given speed
     tuck(node)            club high and turned inside: the pose to drive in
     is_tucked(node)       True if the arm is in that pose (from /joint_states)
     safe_to_drive(node)   tucked, or stowed (arm all the way in); None if unknown
     joint_positions(node) {joint name: position} from the latest /joint_states
+    move_and_measure(node, joint, position, ...)  move one joint and record its
+                          position and velocity from /joint_states while it moves
+
+Speeds: HelloNode.move_to_pose() takes (position, velocity, acceleration) per
+joint, and the driver passes them to stretch_body (for the wrist yaw,
+end_of_arm.move_by(v_r=, a_r=)). stretch_body may limit them to its own
+configured maximum, so measure the speed actually reached (move_and_measure).
 """
+import math
 import time
 
 SETTLE_TIME = 1.0           # s, pause after each move so the arm stops shaking
@@ -56,19 +65,91 @@ def clamp_to_limits(node, pose, min_lift=MIN_LIFT):
     return safe
 
 
-def move(node, pose, wait=SETTLE_TIME, duration=None, min_lift=MIN_LIFT):
-    """Blocking move, then pause. duration speeds up/slows down the move if supported."""
+def with_speed(pose, velocity=None, acceleration=None):
+    """pose with each joint's goal as (position, velocity[, acceleration]), the
+    form move_to_pose() takes. Unchanged if velocity is None (default speed)."""
+    if velocity is None:
+        return dict(pose)
+    if acceleration is None:
+        return {j: (p, float(velocity)) for j, p in pose.items()}
+    return {j: (p, float(velocity), float(acceleration)) for j, p in pose.items()}
+
+
+def move(node, pose, wait=SETTLE_TIME, velocity=None, acceleration=None, min_lift=MIN_LIFT):
+    """Blocking move, then pause. velocity (rad/s or m/s) and acceleration
+    (rad/s^2 or m/s^2) apply to every joint in pose; None = the driver's default."""
     pose = clamp_to_limits(node, pose, min_lift)
-    node.get_logger().info(f'Moving: {pose}')
-    if duration is None:
-        node.move_to_pose(pose, blocking=True)
-    else:
-        try:
-            node.move_to_pose(pose, blocking=True, duration=duration)
-        except TypeError:
-            node.get_logger().warn('move_to_pose has no duration arg; using default speed')
-            node.move_to_pose(pose, blocking=True)
+    goal = with_speed(pose, velocity, acceleration)
+    node.get_logger().info(f'Moving: {goal}')
+    node.move_to_pose(goal, blocking=True)
     time.sleep(wait)
+
+
+# --- Moving one joint while recording it ---
+
+MEASURE_RATE = 200.0        # Hz, how often /joint_states is sampled (it arrives at ~15-30 Hz)
+ARRIVED_TOLERANCE = 0.05    # rad or m from the goal counts as arrived
+
+
+def joint_sample(node, joint):
+    """(time, position, velocity) of joint from the latest /joint_states, or None."""
+    js = getattr(node, 'joint_state', None)
+    if js is None or joint not in js.name:
+        return None
+    i = list(js.name).index(joint)
+    vel = js.velocity[i] if len(js.velocity) > i else float('nan')
+    return (time.time(), js.position[i], vel)
+
+
+def move_and_measure(node, joint, position, velocity=None, acceleration=None,
+                     timeout=5.0, min_lift=MIN_LIFT):
+    """Move one joint (non-blocking goal), sampling /joint_states until it is
+    within ARRIVED_TOLERANCE of the goal or timeout. Returns the samples
+    [(t, position, velocity), ...]. Doesn't pause afterwards."""
+    pose = clamp_to_limits(node, {joint: position}, min_lift)
+    goal = with_speed(pose, velocity, acceleration)
+    node.get_logger().info(f'Moving (measured): {goal}')
+    samples = []
+    node.move_to_pose(goal, blocking=False)
+    deadline = time.time() + timeout
+    last = None
+    while time.time() < deadline:
+        s = joint_sample(node, joint)
+        if s is not None and s[1:] != last:          # only new readings
+            samples.append(s)
+            last = s[1:]
+            if abs(s[1] - pose[joint]) <= ARRIVED_TOLERANCE:
+                break
+        time.sleep(1.0 / MEASURE_RATE)
+    else:
+        node.get_logger().warn(f'move_and_measure: {joint} not at {pose[joint]:.2f} after '
+                               f'{timeout:.0f} s')
+    return samples
+
+
+def motion_summary(samples, through=None):
+    """From move_and_measure() samples: {'duration', 'peak_speed', 'speed_at'}.
+
+    duration: s from the first to the last sample. peak_speed: largest |velocity|
+    reported. speed_at: |velocity| interpolated where the position passes
+    `through` (e.g. the impact angle), or None if it doesn't or isn't given.
+    """
+    if not samples:
+        return {'duration': None, 'peak_speed': None, 'speed_at': None}
+    vels = [abs(v) for _, _, v in samples if not math.isnan(v)]
+    speed_at = None
+    if through is not None:
+        for (t0, p0, v0), (t1, p1, v1) in zip(samples, samples[1:]):
+            if (p0 - through) * (p1 - through) <= 0 and p0 != p1:
+                f = (through - p0) / (p1 - p0)
+                if not (math.isnan(v0) or math.isnan(v1)):
+                    speed_at = abs(v0 + f * (v1 - v0))
+                else:                                # no velocity field: use the slope
+                    speed_at = abs((p1 - p0) / (t1 - t0)) if t1 > t0 else None
+                break
+    return {'duration': samples[-1][0] - samples[0][0],
+            'peak_speed': max(vels) if vels else None,
+            'speed_at': speed_at}
 
 
 # --- Reading the arm's pose ---

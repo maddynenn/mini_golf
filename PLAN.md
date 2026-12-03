@@ -213,7 +213,7 @@ Update this table as work progresses.
 | Drive to a pose with Nav2, ball marked as an obstacle (course) | `navigation/goal.py`, `navigation/ball_obstacle.py` | Done | yes |
 | Drive on odometry around the ball (test room) | `navigation/odom_drive.py` | Partial (no obstacle avoidance, lidar stop only) | yes |
 | Final approach controller | `navigation/final_approach.py` | Off (drove away from the goal on the robot, cause unknown) | failed |
-| Swing sequence (extend, club out, lower, backswing, downswing) | `manipulation/swing.py` | Partial (fixed speed; the lowering and tuck are fixed in M2) | partly |
+| Swing sequence (extend, club out, lower, backswing, downswing) | `manipulation/swing.py` | Partial (speed control M1 and safe lowering/tuck M2 not yet tested on the robot) | partly |
 | One shot end to end | `game/play.py`, `scripts/play.py` | Partial (one stroke, no tracking, guesses if no ball) | partly |
 | Offline path-planning tools | `devtools/planning.py`, `launch/plan_only.launch.py` | Done | n/a |
 
@@ -226,7 +226,7 @@ Update this table as work progresses.
 | F3 | Offline game simulator | Not started | | Needed by most offline tests |
 | F4 | Asking for help (log + key press) | Not started | | |
 | F5 | Game log (per-stroke record) | Not started | | |
-| M1 | Swing speed control | Not started | | Blocks M4 and real shot strength |
+| M1 | Swing speed control | Code ready | | Branch `gp-m1-swing-speed`. Blocks M4 and real shot strength. Test with `run_swing.py --speed S` |
 | M2 | Safe club lowering, tuck, "is tucked" guard | Code ready | | Branch `gp-m2-safe-swing`. Fixes the club landing on the ball. Test with `run_swing.py [--stop-before-downswing]`, `run_tuck.py` |
 | M3 | Club head position vs arm extension (+ measuring script) | Not started | | |
 | M4 | Swing calibration: speed to roll distance, direction scatter | Not started | | Needs M1, P2 |
@@ -282,12 +282,13 @@ Facts that matter for this plan:
 - **Robot node.** Scripts run a `hello_helpers.hello_misc.HelloNode` through
   `ros_utils.run_node(name, fn, ...)`. The node spins in its own thread, so code
   can `time.sleep()` and read the latest messages.
-- **Moves.** `move_to_pose(pose, blocking)` takes **no speed or duration**.
-  `arm.move(..., duration=)` falls back to the default speed. The driver's
-  `/stretch_controller/follow_joint_trajectory` action does take per-joint
-  `velocities` / `accelerations` in position mode, and `time_from_start` in
-  trajectory mode (`stretch_core/command_groups.py`,
-  `joint_trajectory_server.py`). M1 uses this.
+- **Moves.** The installed `HelloNode.move_to_pose(pose, blocking)` takes no
+  duration, but each joint's goal can be `position`, `(position, velocity)` or
+  `(position, velocity, acceleration)`. The driver passes these to stretch_body
+  (for the wrist yaw, `end_of_arm.move_by(v_r=, a_r=)`;
+  `stretch_core/command_groups.py`). `arm.move(..., velocity=, acceleration=)`
+  uses this (M1). Trajectory mode with `time_from_start` is an alternative if
+  stretch_body caps the speed.
 - **Base moves in position mode.** `translate_mobile_base` and
   `rotate_mobile_base` (relative moves) work through `move_to_pose`
   (`stretch_core/align_to_aruco.py` uses them). N4 uses these for small precise
@@ -490,33 +491,44 @@ if you change them.
 
 #### M1. Swing speed control
 
-- **Why:** strength is the main way to control distance. Today every hit uses
-  the default speed (`move_to_pose` has no duration).
-- **Build:** in `manipulation/arm.py` (or a new `manipulation/trajectory.py`),
-  add `move_joint_at_speed(node, joint, position, velocity, acceleration)`.
-  - Send a one-point `FollowJointTrajectory` goal to
-    `/stretch_controller/follow_joint_trajectory` in position mode, with the
-    point's `velocities` and `accelerations` set. HelloNode already has
-    `node.trajectory_client`.
-  - If that doesn't change the speed on the real robot, try trajectory mode
-    (`switch_to_trajectory_mode`) with `time_from_start`. Then try
-    stretch_body's `wrist_yaw` velocity profile limits.
-  - Keep the basket clamping from `arm.clamp_to_limits`.
-  - `swing.downswing(node, speed)` takes the speed (rad/s). Find out the wrist
-    yaw's maximum speed and acceleration (stretch_body parameters for the
-    Dynamixel wrist yaw) and clamp to it.
-- **Offline test:** a unit test that the goal message is built right (joint
-  names, positions, velocities, acceleration). The F3 fake honours the
-  velocity.
+- **Why:** strength is the main way to control distance. Before M1 every hit
+  used the default speed (the old `arm.move(duration=)` always fell back).
+- **Built:**
+  - `arm.move(node, pose, velocity=, acceleration=)` sends each joint as
+    `(position, velocity[, acceleration])` through `move_to_pose`, which
+    already supports this. No separate trajectory client was needed. The basket
+    clamping still applies.
+  - `arm.move_and_measure(node, joint, position, ...)` sends the goal without
+    blocking and samples `/joint_states` until the joint arrives.
+    `arm.motion_summary(samples, through=)` gives the duration, the peak speed,
+    and the speed where the joint passes an angle (the impact angle).
+  - `swing.downswing(node, speed, acceleration, measure)` and
+    `swing.swing(..., speed=, acceleration=, measure=)`.
+    - Speed is limited to `MIN_DOWNSWING_SPEED`..`MAX_DOWNSWING_SPEED` (0.2–3.0
+      rad/s; the maximum is a placeholder until R1).
+    - `swing()` now returns `SwingResult(swung, motion)`.
+    - With no speed the downswing uses the driver's default, as before.
+  - `run_swing.py --speed S [--accel A]`: always measures and logs what was
+    really reached.
+  - If R1 shows the speed doesn't follow `--speed` (stretch_body capping it),
+    try trajectory mode (`switch_to_trajectory_mode`) with `time_from_start`,
+    or stretch_body's wrist_yaw motion limits (`params['motion']`).
+- **Offline test** (done, `tests/test_arm.py`): goals carry
+  velocity/acceleration only when asked; clamping; the speed limits; the speed
+  reaches the downswing only; motion summary maths.
 - **Robot-ready when:** the message is built and tested, and
   `scripts/run_swing.py --speed S` exists.
 - **Robot test (session R1):**
-  1. With no ball, run `run_swing.py --speed S` for S = 1, 2, 4 and the maximum.
-  2. Read the actual wrist yaw speed from `/joint_states` during the downswing.
-     The script logs the peak velocity and the time from backswing to impact.
-  3. **Pass:** measured speed rises with S, and the maximum is noted in this
+  1. With no ball, run `run_swing.py` (default speed), then `--speed S` for
+     S = 0.5, 1, 2, 3.
+  2. Read the logged `measured peak ... at impact ...` line for each run.
+     `/joint_states` arrives at about 15–30 Hz, so the peak from a short swing
+     is rough.
+  3. If S = 3 is reached easily, raise `MAX_DOWNSWING_SPEED` carefully and
+     repeat.
+  4. **Pass:** measured speed rises with S, and the maximum is noted in this
      file.
-  4. Also: watch for the club flexing or slipping in the gripper at high speed,
+  5. Also: watch for the club flexing or slipping in the gripper at high speed,
      and note the speed where it starts.
 
 #### M2. Safe club lowering, tuck, and "is tucked" guard

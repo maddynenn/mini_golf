@@ -10,9 +10,11 @@ The swing is split into stages so each one can be tuned on its own:
     downswing()       swing side to side through the ball (this is the hit)
     follow_through()  raise the club, then tuck it (arm.tuck) so the robot can drive
 
-swing(node, check) runs them in order. check (optional) is called with the club
-lowered, just before the downswing: if it returns False the swing is called off
-and the club is raised and tucked without hitting.
+swing(node, check, speed) runs them in order and returns a SwingResult. check
+(optional) is called with the club lowered, just before the downswing: if it
+returns False the swing is called off and the club is raised and tucked without
+hitting. speed (rad/s) sets how fast the wrist turns in the downswing, which is
+how hard the ball is hit; None = the driver's default speed.
 
 The swing only uses joint_wrist_yaw (side to side). Wrist pitch (up/down) is
 not moved.
@@ -22,6 +24,7 @@ on its own with scripts/run_swing.py, with the robot already parked next to the
 ball. Arm moves go through manipulation/arm.py, which keeps clear of the basket.
 """
 import time
+from collections import namedtuple
 
 from mini_golf.manipulation import arm
 from mini_golf.manipulation.arm import SETTLE_TIME, move
@@ -52,9 +55,20 @@ BACKSWING_YAW = -1.57       # rad, joint_wrist_yaw at the top of the backswing
 # back). TODO (robot): check the club clears the base and basket while lowering.
 LOWER_YAW = BACKSWING_YAW
 IMPACT_YAW = 1.0            # rad, joint_wrist_yaw at the end of the swing (past center = follow-through)
-DOWNSWING_DURATION = 0.5    # s, shorter = harder hit. The installed hello_helpers'
-                            # move_to_pose() has no duration argument, so for now the
-                            # downswing falls back to the default speed (see arm.move)
+
+# --- Downswing speed (how hard the ball is hit) ---
+DOWNSWING_SPEED = None      # rad/s, wrist yaw speed in the downswing. None = the driver's
+                            # default speed (what the swing has always used)
+DOWNSWING_ACCEL = None      # rad/s^2, None = the driver's default
+MAX_DOWNSWING_SPEED = 3.0   # rad/s, never ask for more. Placeholder: the Dynamixel wrist
+                            # yaw's no-load top speed is ~3 rad/s and stretch_body may limit
+                            # it further. TODO (robot, R1): measure with run_swing.py --speed
+MIN_DOWNSWING_SPEED = 0.2   # rad/s, slower than this barely moves the ball
+
+SwingResult = namedtuple('SwingResult', 'swung motion')
+# swung: True if the downswing happened. motion: arm.motion_summary() of the
+# downswing ({'duration', 'peak_speed', 'speed_at'}, speed_at = at the impact
+# angle) if it was measured, else None.
 
 
 def get_ready(node, extend_first=True):
@@ -84,10 +98,39 @@ def backswing(node):
     move(node, {'joint_wrist_yaw': BACKSWING_YAW})
 
 
-def downswing(node):
-    # TODO: this is the part that needs work. The original used a plain
-    # blocking move with the default speed, which is too slow to hit well.
-    move(node, {'joint_wrist_yaw': IMPACT_YAW}, duration=DOWNSWING_DURATION)
+def clamp_speed(node, speed):
+    """speed limited to MIN/MAX_DOWNSWING_SPEED (None stays None)."""
+    if speed is None:
+        return None
+    clamped = min(max(float(speed), MIN_DOWNSWING_SPEED), MAX_DOWNSWING_SPEED)
+    if clamped != speed:
+        node.get_logger().warn(f'downswing: speed {speed:.2f} rad/s limited to {clamped:.2f}')
+    return clamped
+
+
+def downswing(node, speed=DOWNSWING_SPEED, acceleration=DOWNSWING_ACCEL, measure=False):
+    """Swing the wrist from the backswing through the ball to IMPACT_YAW.
+
+    speed (rad/s) and acceleration (rad/s^2): None = the driver's default.
+    measure=True records the wrist's motion from /joint_states and returns
+    arm.motion_summary() (speed_at = speed at the impact angle); else None.
+    """
+    speed = clamp_speed(node, speed)
+    pose = {'joint_wrist_yaw': IMPACT_YAW}
+    if not measure:
+        move(node, pose, velocity=speed, acceleration=acceleration, min_lift=SWING_MIN_LIFT)
+        return None
+    samples = arm.move_and_measure(node, 'joint_wrist_yaw', IMPACT_YAW, velocity=speed,
+                                   acceleration=acceleration, min_lift=SWING_MIN_LIFT)
+    time.sleep(SETTLE_TIME)
+    motion = arm.motion_summary(samples, through=arm.WRIST_YAW_OUT)
+    fmt = lambda v, unit: 'n/a' if v is None else f'{v:.2f} {unit}'   # noqa: E731
+    node.get_logger().info(
+        f'downswing: asked {fmt(speed, "rad/s") if speed else "default speed"}; '
+        f'measured peak {fmt(motion["peak_speed"], "rad/s")}, at impact '
+        f'{fmt(motion["speed_at"], "rad/s")}, took {fmt(motion["duration"], "s")} '
+        f'({len(samples)} joint_states samples)')
+    return motion
 
 
 def follow_through(node):
@@ -97,19 +140,20 @@ def follow_through(node):
     arm.tuck(node)
 
 
-def swing(node, check=None):
+def swing(node, check=None, speed=DOWNSWING_SPEED, acceleration=DOWNSWING_ACCEL, measure=False):
     """Full swing. Assumes the robot is already lined up with the ball.
 
     check: optional function called with the club lowered just before the
     downswing; if it returns False the club is raised and tucked without
-    hitting. Returns True if it swung.
+    hitting. speed / acceleration / measure: see downswing(). Returns a
+    SwingResult (swung, motion).
     """
     get_ready(node)
     backswing(node)
     if check is not None and not check():
         node.get_logger().warn('swing: called off before the downswing; raising and tucking the club')
         follow_through(node)
-        return False
-    downswing(node)
+        return SwingResult(False, None)
+    motion = downswing(node, speed, acceleration, measure)
     follow_through(node)
-    return True
+    return SwingResult(True, motion)
