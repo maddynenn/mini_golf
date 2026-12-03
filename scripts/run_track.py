@@ -19,7 +19,8 @@ The head is aimed ahead along the robot's heading, the club swings, and the
 shot is tracked while the club stays down; then the club is tucked.
 
 Positions are in --frame (default odom: it doesn't jump while the robot stands
-still). Each track is saved as output/track/track_<time>.csv (t, x, y).
+still). Each track is saved as output/track/track_<time>.csv (t, x, y), and
+the run is logged in output/games/<time>_track/ (scripts/show_game.py draws it).
 """
 import argparse
 import csv
@@ -30,6 +31,7 @@ import _paths  # noqa: F401  (makes mini_golf importable)
 
 from mini_golf import paths
 from mini_golf.game import course
+from mini_golf.game.record import GameRecord
 from mini_golf.manipulation import swing
 from mini_golf.navigation import goal
 from mini_golf.perception import ball_detector, ball_search, head, tracker
@@ -86,24 +88,42 @@ def track_test(node, frame, pin, do_swing, speed):
         log.error('Ball not found')
         return False
     head.look_at(node, (start[0], start[1], ball_detector.BALL_RADIUS), frame)
+    rec = GameRecord('track')
+    rec.stroke(ball=start, frame=frame, how='swing' if do_swing else 'by hand', speed=speed,
+               robot=goal.world_pose(node, frame), pin=pin)
+    picture = ball_detector.upright_picture(node)
+    if picture is not None:
+        rec.image('before', picture)
 
     if not do_swing:
         log.warn('Tracking: roll the ball now')
         track = tracker.track_shot(node, start, frame, exclude, wait_for_motion=True)
         report(node, track, start, frame)
+        log_track(rec, track)
         return track.status != 'timeout'
 
     yaw = goal.world_pose(node, frame)
     if yaw is None:
         return False
     direction = yaw[2]                            # the club sends the ball where the robot faces
+    rec.update(stance=yaw)
     result = swing.swing(
-        node, speed=speed,
+        node, speed=speed, measure=True,
         before_downswing=lambda: tracker.aim_before_swing(node, start, direction, frame),
         after_downswing=lambda: tracker.track_shot(node, start, frame, exclude))
+    rec.update(motion=result.motion)
     if result.after is not None:
         report(node, result.after, start, frame)
+        log_track(rec, result.after)
+    else:
+        rec.finish(result='no swing')
     return result.swung
+
+
+def log_track(rec, track):
+    rec.track(track)
+    rec.update(status=track.status, rest=track.predicted_rest)
+    rec.finish(result=track.status)
 
 
 if __name__ == '__main__':

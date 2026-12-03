@@ -10,6 +10,7 @@
     project(node, point, frame)    the colour-image pixel where a 3D point appears
     pin_exclusion(x, y, shape)     an Exclusion for the target, for exclude=
     save_debug_images(node)  write the current frame + white mask to output/debug/
+    upright_picture(node)    the current frame turned upright (for logs)
 
 Uses the head D435i camera (same topic names in sim and on the real robot):
     RGB:        /camera/color/image_raw        (bgr8)
@@ -299,6 +300,15 @@ def wait_for_fresh_frames(node, timeout):
             return True
         time.sleep(0.02)
     return False
+
+
+def upright_picture(node):
+    """The latest colour frame turned upright (BGR), or None. The head camera is
+    mounted on its side, so raw frames are turned 90 deg counterclockwise."""
+    if node.latest_color is None:
+        return None
+    bgr = _bridge.imgmsg_to_cv2(node.latest_color, desired_encoding='bgr8')
+    return cv2.rotate(bgr, cv2.ROTATE_90_CLOCKWISE)
 
 
 def save_debug_images(node):

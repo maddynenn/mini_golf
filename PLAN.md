@@ -225,7 +225,7 @@ Update this table as work progresses.
 | F2 | Obstacle world model (map + remembered lidar) | Code ready | | Branch `gp-f2-obstacle-map`. Test with `run_obstacle_map.py` |
 | F3 | Offline game simulator | Partial | n/a | Basics done (branch `gp-f3-sim-basics`): `sim_run.py` runs the R1 scripts. Still to do: fake Nav2/AMCL, robot body in the image, `sim_game.py` |
 | F4 | Asking for help (log + key press) | Code ready | | Branch `gp-f4-help`. Test with `run_help.py` |
-| F5 | Game log (per-stroke record) | Not started | | |
+| F5 | Game log (per-stroke record) | Code ready | n/a | Branch `gp-f5-game-log`. `show_game.py` draws a log; used by `run_track.py` and `calibrate_swing.py` |
 | M1 | Swing speed control | Code ready | | Branch `gp-m1-swing-speed`. Blocks M4 and real shot strength. Test with `run_swing.py --speed S` |
 | M2 | Safe club lowering, tuck, "is tucked" guard | Code ready | | Branch `gp-m2-safe-swing`. Fixes the club landing on the ball. Test with `run_swing.py [--stop-before-downswing]`, `run_tuck.py` |
 | M3 | Club head position vs arm extension (+ measuring script) | Code ready | | Branch `gp-m3-club-geometry`. Test with `measure_club.py` (writes `config/club.yaml`) |
@@ -535,19 +535,32 @@ if you change them.
 
 #### F5. Game log
 
-- **Build:** `src/mini_golf/game/record.py`. Per game, a folder
-  `output/games/<date-time>/` with:
-  - `game.json`: config, the start pose and the pin position;
-  - per stroke: ball before, chosen shot (direction, speed, expected stopping
-    area, P(hit)), stance after alignment, the track (timestamped positions),
-    the result, and help requests;
-  - debug images at the key moments.
-
-  `scripts/show_game.py DIR` draws the game top-down.
+- **Built:** `src/mini_golf/game/record.py`.
+  - `GameRecord(kind)` creates `output/games/<date>_<time>_<kind>/`.
+  - `game.json` is rewritten atomically after every change, so a crash keeps
+    everything. It holds the settings in use (course, target shape, club
+    points, swing model), the strokes, events, help requests and the result.
+  - Methods:
+    - `stroke(**fields)` and `update(**fields)`: any fields, e.g. ball, shot,
+      stance, status, rest;
+    - `track(track)`, `image(name, bgr)` (`<n>_<name>.png`), `grid(grid)`
+      (`obstacles.npz`), `event`, `help`, `finish`;
+    - `jsonable()` stores named tuples, numpy values and tuples as plain JSON.
+  - The game (G4/G5) should log, per stroke: ball before, the chosen shot
+    (direction, speed, expected stopping area, P(hit)), the stance after
+    alignment, the track, the result and help requests.
+  - `scripts/show_game.py [DIR]` (default: the newest) prints a stroke-by-stroke
+    summary and saves `game.png`: the obstacle map, the target, and per stroke
+    the start, track, rest and stance.
+  - Used already by `run_track.py` (kind `track`) and `calibrate_swing.py`
+    (kind `calibration`, one stroke per shot), so R1's runs are logged.
 - **Why:** this is the main way to learn from limited robot runs, and the data
   source for tuning G1 and M4.
-- **Offline test:** a simulated game writes a readable log; `show_game.py`
-  draws it.
+- **Offline test** (done):
+  - `tests/test_record.py`: JSON conversion, round trip with a track, image,
+    grid, events and help; unique folders; `show_game` summary and picture;
+  - a sim run of `run_track.py --swing` and of `calibrate_swing.py` wrote logs
+    that `show_game.py` drew.
 
 ### M: Manipulation (the club)
 

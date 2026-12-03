@@ -437,6 +437,19 @@ localization check and stops with `Not localized` if it fails; in test mode it l
 
 ---
 
+## Logs of each run
+
+`run_track.py` and `calibrate_swing.py` log every run in `output/games/<date>_<time>_<kind>/`
+(`game.json`, pictures). To see the latest one (no robot needed):
+
+```bash
+python3 ~/mini_golf/scripts/show_game.py
+```
+
+It prints each shot (where the ball started and stopped, the speed, the
+result) and saves `game.png` in the folder. Copy `output/games/` off the robot
+after a session: it isn't in git.
+
 ## The obstacle map
 
 With boxes taller than 17 cm placed around the robot, and the arm stowed or

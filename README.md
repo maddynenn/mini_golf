@@ -159,6 +159,7 @@ Without the robot:
 | `python3 ~/mini_golf/scripts/sim_run.py [--scenario S] SCRIPT [ARGS]` | Run a robot script against a simulated robot and room (camera, lidar, arm, ball); see [docs/simulator.md](docs/simulator.md) |
 | `ros2 launch ~/mini_golf/launch/plan_only.launch.py [use_rviz:=true]` | Nav2 planner only, on the WVH map |
 | `python3 ~/mini_golf/scripts/plan_path.py SX SY SYAW GX GY GYAW [--obstacle X Y R]` | Plan one path (optionally around fake obstacles) and save a picture to `output/planning/`; `--interactive` to click start, goal and obstacles in RViz |
+| `python3 ~/mini_golf/scripts/show_game.py [DIR]` | Summarise and draw a run's log from `output/games/` (default: the newest); `run_track.py` and `calibrate_swing.py` write these |
 | `python3 ~/mini_golf/scripts/run_planning_cases.py` | A set of planning cases with PASS/FAIL checks |
 
 ---
@@ -212,7 +213,8 @@ src/mini_golf/        the code
                       club.py (club head position against arm extension)
   game/               course.py (mode, target), shot.py (where to stand), play.py (the full shot),
                       help.py (asking a person: log a message, wait for a key press),
-                      shot_model.py (swing speed -> roll distance and direction)
+                      shot_model.py (swing speed -> roll distance and direction),
+                      record.py (the game log)
   devtools/           planning.py (path planning without the robot), sim/ (simulated robot)
   world/              obstacles.py (the obstacle map: map walls + what the lidar has seen)
   robot_specs.py      measurements of the robot and the club
@@ -223,7 +225,8 @@ config/               course.yaml, nav2_params.yaml, rviz/, club.yaml and
 assets/maps/          WVH map, keepout zones, simulator map
 tests/                unit tests
 docs/                 navigation.md, path_planning.md, robot_testing.md, simulator.md
-output/               debug images, planning pictures, tracks, calibration data (not in git)
+output/               debug images, planning pictures, tracks, calibration data, game logs
+                      (games/; not in git)
 archive/              early prototypes, kept for reference (not maintained)
 ```
 

@@ -16,7 +16,8 @@ For each shot:
    it until it is within 2 cm.
 2. The head is aimed ahead along the shot, the club swings at the speed, and the
    head follows the ball until it stops (the club stays down meanwhile, then tucks).
-3. The shot is added to output/calibration/swings_<time>.csv (and its track).
+3. The shot is added to output/calibration/swings_<time>.csv (and its track),
+   and to the log in output/games/<time>_calibration/ (scripts/show_game.py).
 
 At the end (or with --fit-only, from saved CSVs, no robot needed), the model is
 fitted from the shots that were seen stopping, printed, and saved to
@@ -31,6 +32,7 @@ import _paths  # noqa: F401  (makes mini_golf importable)
 
 from mini_golf import paths
 from mini_golf.game import shot_model
+from mini_golf.game.record import GameRecord
 from mini_golf.game.help import prompt
 from mini_golf.manipulation import swing
 from mini_golf.navigation import goal
@@ -73,7 +75,7 @@ def place_ball(node):
         message = f'Ball is {off * 100:.0f} cm off: move it {placement_hint((m.x, m.y), club_head)}'
 
 
-def one_shot(node, speed, csv_path, index):
+def one_shot(node, speed, csv_path, index, rec=None):
     log = node.get_logger()
     if not place_ball(node):
         return None
@@ -83,6 +85,8 @@ def one_shot(node, speed, csv_path, index):
         log.error('Lost the ball or the robot pose before the swing')
         return None
     start, heading = (m.x, m.y), pose[2]
+    if rec is not None:
+        rec.stroke(ball=start, stance=pose, speed=speed)
     result = swing.swing(
         node, speed=speed, measure=True,
         before_downswing=lambda: tracker.aim_before_swing(node, start, heading, FRAME),
@@ -95,6 +99,9 @@ def one_shot(node, speed, csv_path, index):
     shot = shot_model.Shot(speed, start, heading, track.predicted_rest, track.points)
     track_file = f'{os.path.splitext(os.path.basename(csv_path))[0]}_{index:02d}_track.csv'
     shot_model.append_shot(csv_path, shot, track.status, impact, track_file)
+    if rec is not None:
+        rec.track(track)
+        rec.update(status=track.status, rest=track.predicted_rest, motion=result.motion)
     d = math.hypot(track.predicted_rest[0] - start[0], track.predicted_rest[1] - start[1])
     angle = shot_model.wrap(math.atan2(track.predicted_rest[1] - start[1],
                                        track.predicted_rest[0] - start[0]) - heading)
@@ -104,12 +111,14 @@ def one_shot(node, speed, csv_path, index):
     return shot
 
 
-def report_and_save(log, csv_paths, save):
+def report_and_save(log, csv_paths, save, rec=None):
     shots = [s for p in csv_paths for s, _, _ in shot_model.read_shots(p)]
     try:
         model = shot_model.fit(shots)
     except ValueError as e:
         log.error(f'Nothing to fit: {e}')
+        if rec is not None:
+            rec.finish(result='nothing to fit')
         return False
     log.info(f'Fit from {model.shots} shots: distance = {model.k:.3f} * speed^2 '
              f'(up to {model.max_distance:.2f} m at {model.max_speed:.2f} rad/s), deceleration '
@@ -119,6 +128,8 @@ def report_and_save(log, csv_paths, save):
     if save:
         shot_model.save(model, note=f'{model.shots} shots')
         log.info(f'Saved {paths.SWING_CALIBRATION_FILE}')
+    if rec is not None:
+        rec.finish(result='fitted', model=model.as_dict(), saved=save)
     return True
 
 
@@ -128,15 +139,19 @@ def calibrate(node, speeds, repeats, save):
     goal.setup(node)
     os.makedirs(paths.CALIBRATION_DIR, exist_ok=True)
     csv_path = os.path.join(paths.CALIBRATION_DIR, f'swings_{time.strftime("%Y%m%d_%H%M%S")}.csv')
+    rec = GameRecord('calibration', note=f'speeds {speeds} x {repeats}')
     index = 0
     for speed in speeds:
         for _ in range(repeats):
             index += 1
-            if one_shot(node, speed, csv_path, index) is None:
+            if one_shot(node, speed, csv_path, index, rec) is None:
                 log.warn('Stopping the calibration')
-                return report_and_save(log, [csv_path], save) if os.path.exists(csv_path) else False
-    log.info(f'Shots saved to {csv_path}')
-    return report_and_save(log, [csv_path], save)
+                if not os.path.exists(csv_path):
+                    rec.finish(result='stopped, no shots')
+                    return False
+                return report_and_save(log, [csv_path], save, rec)
+    log.info(f'Shots saved to {csv_path}; log in {rec.dir}')
+    return report_and_save(log, [csv_path], save, rec)
 
 
 class PrintLog:
