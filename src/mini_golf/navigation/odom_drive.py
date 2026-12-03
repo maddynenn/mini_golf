@@ -10,7 +10,8 @@ The route is straight lines: if the straight line would pass within
 AVOID_RADIUS of the ball, one waypoint beside the ball is added so the robot
 goes around it. The lidar stop zone (goal.path_blocked) stops it if something
 is in front; there is no other obstacle avoidance, so keep the area clear.
-Needs goal.setup(node) (cmd_vel publisher and lidar subscription).
+Needs goal.setup(node) (cmd_vel publisher and lidar subscription). Tucks the
+club first if it is out (drive_guard).
 """
 import math
 import time
@@ -18,7 +19,7 @@ import time
 from geometry_msgs.msg import Twist
 import hello_helpers.hello_misc as hm
 
-from mini_golf.navigation import base, goal
+from mini_golf.navigation import base, drive_guard, goal
 from mini_golf.robot_specs import ROBOT_RADIUS
 
 AVOID_RADIUS = ROBOT_RADIUS + 0.20   # m, keep the robot's centre this far from the ball
@@ -60,6 +61,8 @@ def route(start_xy, goal_xy, ball_xy=None, radius=AVOID_RADIUS, waypoint_radius=
 def go_to(node, target, avoid=None):
     """Drive to target (x, y, yaw) in odom, around the ball at avoid. True if reached."""
     log = node.get_logger()
+    if not drive_guard.require_safe_arm(node):
+        return False
     node.switch_to_navigation_mode()
     time.sleep(1.0)
     x, y, _ = _pose(node)

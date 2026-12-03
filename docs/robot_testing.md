@@ -269,12 +269,26 @@ With the robot lined up from C.4 (clear the area around the arm):
 python3 ~/mini_golf/scripts/run_swing.py
 ```
 
-The arm extends, the club turns out, the arm lowers until the club is 1 in above
-the floor, and the wrist swings back to the side and then through the ball. The
-swing goes lower than startup's basket limit (lift 0.33 m): the first time, watch
-that nothing touches the basket or the floor. Expect a `move_to_pose has no duration arg; using
-default speed` warning: the installed hello_helpers can't speed up the downswing
-yet.
+If the club isn't tucked it tucks first. Then the arm extends, the club turns to
+the backswing side (towards the robot's back) while it is still high, the arm
+lowers until the club is 1 in above the floor, and the wrist swings through the
+ball. Afterwards the club rises first and then tucks (high and inside). The
+swing goes lower than startup's basket limit (lift 0.33 m). The first time, run
+
+```bash
+python3 ~/mini_golf/scripts/run_swing.py --stop-before-downswing
+```
+
+which stops with the club lowered: check it clears the ball, the base, the basket
+and the floor, then press Enter to tuck without hitting. Expect a `move_to_pose
+has no duration arg; using default speed` warning: the installed hello_helpers
+can't speed up the downswing yet.
+
+To tuck the club from any pose (and see whether it counts as tucked):
+
+```bash
+python3 ~/mini_golf/scripts/run_tuck.py     # exit code 0 = tucked
+```
 
 ### 6. Full shot
 

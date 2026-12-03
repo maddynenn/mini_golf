@@ -213,7 +213,7 @@ Update this table as work progresses.
 | Drive to a pose with Nav2, ball marked as an obstacle (course) | `navigation/goal.py`, `navigation/ball_obstacle.py` | Done | yes |
 | Drive on odometry around the ball (test room) | `navigation/odom_drive.py` | Partial (no obstacle avoidance, lidar stop only) | yes |
 | Final approach controller | `navigation/final_approach.py` | Off (drove away from the goal on the robot, cause unknown) | failed |
-| Swing sequence (extend, club out, lower, backswing, downswing) | `manipulation/swing.py` | Partial (lowers onto the ball; fixed speed; no tuck after) | partly |
+| Swing sequence (extend, club out, lower, backswing, downswing) | `manipulation/swing.py` | Partial (fixed speed; the lowering and tuck are fixed in M2) | partly |
 | One shot end to end | `game/play.py`, `scripts/play.py` | Partial (one stroke, no tracking, guesses if no ball) | partly |
 | Offline path-planning tools | `devtools/planning.py`, `launch/plan_only.launch.py` | Done | n/a |
 
@@ -227,7 +227,7 @@ Update this table as work progresses.
 | F4 | Asking for help (log + key press) | Not started | | |
 | F5 | Game log (per-stroke record) | Not started | | |
 | M1 | Swing speed control | Not started | | Blocks M4 and real shot strength |
-| M2 | Safe club lowering, tuck, "is tucked" guard | Not started | | Fixes the club landing on the ball |
+| M2 | Safe club lowering, tuck, "is tucked" guard | Code ready | | Branch `gp-m2-safe-swing`. Fixes the club landing on the ball. Test with `run_swing.py [--stop-before-downswing]`, `run_tuck.py` |
 | M3 | Club head position vs arm extension (+ measuring script) | Not started | | |
 | M4 | Swing calibration: speed to roll distance, direction scatter | Not started | | Needs M1, P2 |
 | P1 | Head control: look at a point, follow without blocking | Not started | | |
@@ -526,29 +526,45 @@ if you change them.
   below the top of the 4.3 cm ball). After the swing the club stays out and low,
   and the robot would drive like that.
 - **Build:**
-  - **New swing order:** extend at a safe height, turn the club to the
-    **backswing** yaw (away from the ball), lower to swing height, check the
-    ball (N5), downswing, follow through, then raise the lift and `tuck()`.
-  - `arm.tuck(node)`: the startup end pose (lift high, club inside). Make it a
-    function and use it from startup.
-  - `arm.is_tucked(node)`: reads `/joint_states` and checks lift, extension and
-    wrist yaw are within tolerance of the tuck pose.
-  - **Drive guard:** `navigation.drive_guard.require_tucked(node)`, called by
-    every drive (`goal.go_to`, `odom_drive.go_to`, base turns and moves outside
-    N4's fine moves). It tucks automatically if not tucked, logging that.
+  - **New swing order** (done): tuck if needed, extend at the top, turn the club
+    to the **backswing** yaw (`LOWER_YAW` = `BACKSWING_YAW`, away from the
+    ball) while high, lower to swing height, optional `check()` (N5 plugs in
+    here; returning False calls the swing off), downswing, then **raise the
+    lift first** and `tuck()`. Raising before turning the wrist is a change from
+    "follow through, then raise": turning back while low would sweep through the
+    impact point again.
+  - `arm.tuck(node)` (done): the startup end pose (lift 1.05, extension 0.2,
+    wrist yaw 3.05). Moves: lift first, then extension, then wrist yaw through
+    the front. Moves already in place are skipped, so startup makes exactly the
+    same moves as before. `arm.tuck_moves(joints)` is the pure part.
+  - `arm.is_tucked(node)`, `arm.safe_to_drive(node)` (done): read `/joint_states`
+    (`node.joint_state`). Stowed (extension ≤ 3 cm, wrist yaw ≥ 3.0) also
+    counts as safe to drive.
+  - **Drive guard** (done): `navigation/drive_guard.require_safe_arm(node)`,
+    called by `goal.go_to`, `odom_drive.go_to` and `base.turn_in_place`. It
+    tucks automatically if needed, logging that, and refuses to drive if
+    `/joint_states` hasn't arrived. Future base moves outside N4's fine moves
+    must call it too.
     N4 deliberately drives with the club out (it needs the arm extended to line
     up). Those moves are small, slow, and checked by N5.
   - Measure the real basket limits (`MIN_LIFT`, `MIN_WRIST_PITCH`) and the
     swing's lowest safe lift in R1, and write them into `arm.py`.
+  - Open question for R1: the tuck keeps the extension at 0.2 m, so the arm end
+    is ~7 cm outside the base footprint. Check whether retracting further is
+    safe with the club inside (it may hit the mast); if so, lower
+    `arm.TUCK_EXTENSION`.
 - **Offline test:**
   - unit test that the swing sequence never commands wrist yaw near the impact
     angle while the lift is low before the downswing;
   - unit test that `is_tucked` reads joint states correctly;
-  - with F3: a drive with the club out tucks first.
+  - a drive with the club out tucks first.
+
+  Done: `tests/test_arm.py` (with `tests/fake_arm.py`, a fake node that keeps
+  joint states), from the tucked, stowed and after-swing poses.
 - **Robot-ready when:** the above pass.
 - **Robot test (R1):**
-  1. `run_swing.py --dry` (no ball): watch the new order. The club must be high
-     and turned back before it lowers.
+  1. `run_swing.py` with no ball: watch the new order. The club must be high
+     and turned back before it lowers, and rise before it turns in afterwards.
   2. Then place a ball at the impact spot. Run the sequence up to the downswing
      (`--stop-before-downswing`) and check the club doesn't touch the ball.
   3. Run `run_tuck.py` from several arm poses.
@@ -1033,7 +1049,7 @@ goes in `config/`), update the **Status** table and the numbers in this file.
 
 | # | Script | Package | About |
 |---|---|---|---|
-| 1 | `run_swing.py --dry` / `--stop-before-downswing`, `run_tuck.py` | M2 | 15 min |
+| 1 | `run_swing.py` (no ball), `run_swing.py --stop-before-downswing` (with a ball), `run_tuck.py` | M2 | 15 min |
 | 2 | measure the real basket limits and lowest swing lift | M2 | 10 min |
 | 3 | `run_swing.py --speed S` (no ball) | M1 | 15 min |
 | 4 | `measure_club.py` | M3 | 15 min |

@@ -1,28 +1,25 @@
 """Startup: get the robot and club ready before looking for the ball.
 
     home -> stow -> initial swing position -> gripper outward -> open the claw
-    for 2 s -> close it -> raise the arm to the top -> gripper to the front
-    -> another ~85 deg inward so the club is inside
+    for 2 s -> close it -> tuck (arm.tuck: raise the arm to the top, gripper to
+    the front, then another ~85 deg inward so the club is inside)
 
 game/play.py calls run(node). Test it on its own with scripts/run_startup.py
 (only the driver needs to be running).
 """
-from mini_golf.manipulation import swing
+from mini_golf.manipulation import arm, swing
 from mini_golf.manipulation.arm import WRIST_YAW_OUT, move
 
 GRIPPER_OPEN = 0.4        # rad, joint_gripper_finger_left (bigger = wider; ~0.6 is fully open)
 GRIPPER_CLOSED = 0.0      # rad, fingers together without squeezing (negative squeezes)
 GRIPPER_OPEN_TIME = 2.0   # s to hold the claw open
-LIFT_TOP = 1.05           # m, joint_lift near the top (max ~1.10)
-# joint_wrist_yaw directions (checked against the robot's URDF; the arm sticks out the robot's right side;
-# straight out is arm.WRIST_YAW_OUT):
-WRIST_YAW_FRONT = 1.57    # rad, gripper toward the robot's front (3.4 = stow, all the way in)
-WRIST_YAW_INSIDE = WRIST_YAW_FRONT + 1.48   # rad, another ~85 deg inward (= 3.05) so the club is inside
+# The pose startup ends in (club high and inside) is arm.tuck(); its joint
+# values (LIFT_TOP, WRIST_YAW_FRONT, WRIST_YAW_INSIDE) are in arm.py.
 
 
 def startup_routine(node):
-    """Initial swing position, gripper outward, open the claw 2 s, close it, raise the arm,
-    rotate the gripper to the front, then another ~85 deg inward."""
+    """Initial swing position, gripper outward, open the claw 2 s, close it, then
+    tuck (raise the arm, rotate the gripper to the front, then another ~85 deg inward)."""
     log = node.get_logger()
     log.info('Startup: going to the initial swing position')
     swing.get_ready(node, extend_first=False)   # just stowed (lift low): lift first, then extend
@@ -36,12 +33,8 @@ def startup_routine(node):
     log.info('Startup: closing the claw')
     move(node, {'joint_gripper_finger_left': GRIPPER_CLOSED})
 
-    log.info('Startup: raising the arm to the top')
-    move(node, {'joint_lift': LIFT_TOP})
-    log.info('Startup: rotating the gripper to the front')
-    move(node, {'joint_wrist_yaw': WRIST_YAW_FRONT})
-    log.info('Startup: rotating the gripper another ~85 deg inward (club inside)')
-    move(node, {'joint_wrist_yaw': WRIST_YAW_INSIDE})
+    log.info('Startup: raising the arm and turning the club inside (tuck)')
+    arm.tuck(node)
 
 
 def run(node):

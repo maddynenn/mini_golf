@@ -114,7 +114,12 @@ What happens, in order:
    saved to `output/debug/debug_color.png` and `debug_mask.png`.
 3. **Line up**: drives so it faces the target with the ball about 0.95 m off its
    **right** side, where the club head passes. It goes around the ball on the way.
-4. **Swing**: arm out, club out, lowered to 1 inch above the floor, back, through.
+4. **Swing**: arm out, club turned to the backswing side while still high, lowered
+   to 1 inch above the floor (so it never comes down on the ball), through the ball,
+   then raised and tucked again.
+
+The robot never drives with the club out: every drive and base turn first checks
+the arm is tucked (club high and inside) or stowed, and tucks it if not.
 
 To stop at any time: **press the run-stop**, or Ctrl-C in T3.
 
@@ -130,7 +135,8 @@ All of these need T1 running. The ones that look for the ball also need T2.
 | `python3 ~/mini_golf/scripts/run_detection.py` | Tilt the head down, save what the camera sees to `output/debug/`, print the ball position 5 times |
 | `python3 ~/mini_golf/scripts/run_scan.py` | Look around (and turn the base) until the ball is found |
 | `python3 ~/mini_golf/scripts/run_line_up.py` | Find the ball and line up beside it; **no swing**. Add `--ball X Y` to skip finding it |
-| `python3 ~/mini_golf/scripts/run_swing.py` | Only the swing, with the robot already next to the ball |
+| `python3 ~/mini_golf/scripts/run_swing.py [--stop-before-downswing]` | Only the swing, with the robot already next to the ball. `--stop-before-downswing` lowers the club, waits for Enter, then tucks without hitting |
+| `python3 ~/mini_golf/scripts/run_tuck.py` | Tuck the club (high and inside, the pose to drive in) from any arm pose |
 | `python3 ~/mini_golf/scripts/check_localization.py` | Real course: does the lidar scan line up with the map? |
 | `python3 ~/mini_golf/scripts/set_target.py [--once]` | Real course: save each RViz "Publish Point" click as the target (`set_hole.py` is the old name and still works) |
 | `python3 ~/mini_golf/scripts/go_to_goal.py X Y YAW` | Real course: drive to a map pose with Nav2 (m, m, rad) |
@@ -157,6 +163,7 @@ Without the robot:
 | Target size and colour (bowling pin) | `target_shape` in `config/course.yaml` |
 | Club length (24 in), club height (16 in), gap under the club (1 in) | `CLUB_REACH`, `CLUB_DROP`, `CLUB_CLEARANCE` in `src/mini_golf/robot_specs.py` |
 | Swing angles and arm extension | top of `src/mini_golf/manipulation/swing.py` |
+| Tucked pose, basket limits | top of `src/mini_golf/manipulation/arm.py` |
 | Claw open time and angles, startup arm moves | top of `src/mini_golf/manipulation/startup.py` |
 | Ball colour threshold (white) | `WHITE_LOWER` / `WHITE_UPPER` in `src/mini_golf/perception/ball_detector.py` |
 | Test-mode driving speed, how far to keep from the ball | top of `src/mini_golf/navigation/odom_drive.py` |
@@ -185,10 +192,11 @@ Without the robot:
 scripts/              everything you run by hand
 src/mini_golf/        the code
   perception/         finding the ball (ball_detector.py, ball_search.py)
-  navigation/         driving: Nav2 goals (goal.py, final_approach.py), test-mode driving
+  navigation/         driving: Nav2 goals (goal.py, final_approach.py), never with the club
+                      out (drive_guard.py), test-mode driving
                       (odom_drive.py), small direct base moves (base.py), telling Nav2
                       where the ball is (ball_obstacle.py), localization check (localization.py)
-  manipulation/       startup.py, swing.py, arm.py (keeps the arm off the basket)
+  manipulation/       startup.py, swing.py, arm.py (keeps the arm off the basket; tuck)
   game/               course.py (mode, target), shot.py (where to stand), play.py (the full shot)
   devtools/           planning.py (path planning without the robot)
   robot_specs.py      measurements of the robot and the club

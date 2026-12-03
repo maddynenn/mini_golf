@@ -2,10 +2,17 @@
 
 The swing is split into stages so each one can be tuned on its own:
 
-    get_ready()       extend the arm, rotate the club out, then lower to swing height
-    backswing()       rotate the gripper back to one side (wrist yaw)
+    get_ready()       from the tucked pose: extend the arm, turn the club to the
+                      backswing side while it is still high, then lower it to
+                      swing height (so it never comes down on the ball)
+    backswing()       rotate the gripper back to one side (wrist yaw); get_ready()
+                      already leaves it there
     downswing()       swing side to side through the ball (this is the hit)
-    follow_through()  bring the wrist back to a safe pose
+    follow_through()  raise the club, then tuck it (arm.tuck) so the robot can drive
+
+swing(node, check) runs them in order. check (optional) is called with the club
+lowered, just before the downswing: if it returns False the swing is called off
+and the club is raised and tucked without hitting.
 
 The swing only uses joint_wrist_yaw (side to side). Wrist pitch (up/down) is
 not moved.
@@ -16,7 +23,8 @@ ball. Arm moves go through manipulation/arm.py, which keeps clear of the basket.
 """
 import time
 
-from mini_golf.manipulation.arm import SETTLE_TIME, WRIST_YAW_OUT, move
+from mini_golf.manipulation import arm
+from mini_golf.manipulation.arm import SETTLE_TIME, move
 from mini_golf.robot_specs import (CLUB_CLEARANCE, CLUB_DROP, CLUB_REACH, GRASP_HEIGHT_ABOVE_LIFT,
                                    ARM_END_OUT_AT_NO_EXTENSION, GRASP_X)
 
@@ -37,6 +45,12 @@ SWING_MIN_LIFT = LIFT_HEIGHT
 # club to hit it.
 CLUB_HEAD_AT_IMPACT = (GRASP_X, -(ARM_END_OUT_AT_NO_EXTENSION + ARM_EXTENSION + CLUB_REACH))
 BACKSWING_YAW = -1.57       # rad, joint_wrist_yaw at the top of the backswing
+# The club is lowered to swing height already turned to the backswing side, so it
+# never comes down where the ball is (wrist yaw 0 = arm.WRIST_YAW_OUT is the impact
+# point, and at LIFT_HEIGHT the club's bottom is below the top of the ball).
+# This low pose is the same one the old order reached (lower at yaw 0, then turn
+# back). TODO (robot): check the club clears the base and basket while lowering.
+LOWER_YAW = BACKSWING_YAW
 IMPACT_YAW = 1.0            # rad, joint_wrist_yaw at the end of the swing (past center = follow-through)
 DOWNSWING_DURATION = 0.5    # s, shorter = harder hit. The installed hello_helpers'
                             # move_to_pose() has no duration argument, so for now the
@@ -46,16 +60,18 @@ DOWNSWING_DURATION = 0.5    # s, shorter = harder hit. The installed hello_helpe
 def get_ready(node, extend_first=True):
     """Lift to LIFT_HEIGHT and extend to ARM_EXTENSION.
 
-    extend_first=True (the swing): the arm comes in high from startup with the
-    club tucked inside, so go out first (extend the arm, rotate the club out),
-    then down. startup.py passes False: right after stow the lift is low, over
-    the basket, so it has to go up before the arm extends.
+    extend_first=True (the swing): start from the tucked pose (club high and
+    inside; arm.tuck() gets there first if needed), extend the arm, turn the club
+    to the backswing side while it is high, then lower it. startup.py passes
+    False: right after stow the lift is low, over the basket, so it has to go up
+    before the arm extends.
     """
     node.switch_to_position_mode()
     time.sleep(SETTLE_TIME)  # let the base settle after driving
     if extend_first:
+        arm.tuck(node)                                   # no moves if already tucked
         move(node, {'wrist_extension': ARM_EXTENSION})
-        move(node, {'joint_wrist_yaw': WRIST_YAW_OUT})   # club out from inside the robot
+        move(node, {'joint_wrist_yaw': LOWER_YAW})       # club out and back, still high
         move(node, {'joint_lift': LIFT_HEIGHT}, min_lift=SWING_MIN_LIFT)
     else:
         # Straight after stow (startup.py): the arm is still over the basket, so
@@ -75,14 +91,25 @@ def downswing(node):
 
 
 def follow_through(node):
-    # Center the wrist before anything else moves.
-    move(node, {'joint_wrist_yaw': 0.0})
-    # TODO: stow the robot here if lining up the next shot needs the arm out of the way
+    """Raise the club first (turning the wrist back while low would sweep through
+    the impact point again, where a softly hit ball may still be), then tuck."""
+    move(node, {'joint_lift': arm.LIFT_TOP})
+    arm.tuck(node)
 
 
-def swing(node):
-    """Full swing. Assumes the robot is already lined up with the ball."""
+def swing(node, check=None):
+    """Full swing. Assumes the robot is already lined up with the ball.
+
+    check: optional function called with the club lowered just before the
+    downswing; if it returns False the club is raised and tucked without
+    hitting. Returns True if it swung.
+    """
     get_ready(node)
     backswing(node)
+    if check is not None and not check():
+        node.get_logger().warn('swing: called off before the downswing; raising and tucking the club')
+        follow_through(node)
+        return False
     downswing(node)
     follow_through(node)
+    return True
