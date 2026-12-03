@@ -1174,3 +1174,9 @@ Note strokes per game and every help request, with its cause.
   and the code on `main` after the restructure merge.
 - 2026-12-03: git rule: one branch per work package, made from `golf-planning`;
   merge to `main` only after robot testing.
+- 2026-12-03: F1, M2, M1, P1, P2 implemented and merged into `golf-planning`
+  (offline tests only; status "Code ready"). Changes from the plan as written:
+  M1 uses `move_to_pose`'s `(position, velocity, acceleration)` goals instead of
+  a separate trajectory client; M2's follow-through raises the club before
+  turning the wrist; P2's pin exclusion works on 3D points rather than
+  projecting a cylinder into the image.
