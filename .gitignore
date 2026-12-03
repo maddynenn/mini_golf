@@ -1,3 +1,5 @@
 __pycache__/
+*.pyc
 .pytest_cache/
-navigation/tests/planning_results/
+# Everything the code writes when it runs (debug images, planning pictures)
+output/

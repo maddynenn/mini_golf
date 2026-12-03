@@ -1,0 +1,224 @@
+"""Tests for the pure geometry helpers used to find the ball, line up and swing.
+
+Needs the ROS environment (source ~/ament_ws/install/setup.bash).
+"""
+import math
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+detection = pytest.importorskip('mini_golf.perception.ball_detector')
+moving = pytest.importorskip('mini_golf.game.shot')
+scan = pytest.importorskip('mini_golf.perception.ball_search')
+arm = pytest.importorskip('mini_golf.manipulation.arm')
+
+
+def quiet_node():
+    logger = SimpleNamespace(info=lambda *a: None, warn=lambda *a: None,
+                             error=lambda *a: None)
+    return SimpleNamespace(get_logger=lambda: logger)
+
+
+# --- shot_pose: where the robot stands to hit the ball toward the hole ---
+
+def head_in_map(pose, head_xy=None):
+    """Where the club head is at impact, in the map frame, for a robot pose."""
+    hx, hy = head_xy or moving.CLUB_HEAD_AT_IMPACT
+    x, y, yaw = pose
+    return (x + math.cos(yaw) * hx - math.sin(yaw) * hy,
+            y + math.sin(yaw) * hx + math.cos(yaw) * hy)
+
+
+def test_shot_pose_ball_to_the_right_facing_hole():
+    # Hole straight ahead (+x): robot faces +x, ball 1 m off its right side (-y).
+    x, y, yaw = moving.shot_pose((0.0, 0.0), (5.0, 0.0), head_xy=(0.0, -1.0))
+    assert (x, y, yaw) == pytest.approx((0.0, 1.0, 0.0))
+
+
+def test_shot_pose_other_direction():
+    # Hole straight up (+y): robot faces +y, so its right side is +x.
+    x, y, yaw = moving.shot_pose((1.0, 1.0), (1.0, 3.0), head_xy=(0.0, -1.0))
+    assert (x, y, yaw) == pytest.approx((0.0, 1.0, math.pi / 2))
+
+
+@pytest.mark.parametrize('ball,hole', [((0.3, -1.2), (4.0, 2.5)), ((-3.0, 1.0), (-5.0, -2.0)),
+                                       ((25.0, 14.0), (21.0, 14.6))])
+def test_shot_pose_club_head_on_ball_facing_hole(ball, hole):
+    pose = moving.shot_pose(ball, hole)
+    assert head_in_map(pose) == pytest.approx(ball)
+    # facing the hole, so the club (moving forward) sends the ball toward it
+    to_hole = math.atan2(hole[1] - ball[1], hole[0] - ball[0])
+    assert math.cos(pose[2] - to_hole) == pytest.approx(1.0)
+
+
+def test_club_head_at_impact_from_measurements():
+    # end of the arm (0.1441 m + 0.2 m extension) + 24 in club, on the robot's right side
+    assert moving.CLUB_HEAD_AT_IMPACT[1] == pytest.approx(-(0.1441 + 0.2 + 0.6096))
+
+
+def test_shot_pose_ball_on_hole():
+    with pytest.raises(ValueError):
+        moving.shot_pose((1.0, 1.0), (1.0, 1.0))
+
+
+def test_swing_height_leaves_one_inch_under_club():
+    swing = pytest.importorskip('mini_golf.manipulation.swing')
+    from mini_golf import robot_specs as rs
+    club_bottom = swing.LIFT_HEIGHT + rs.GRASP_HEIGHT_ABOVE_LIFT - rs.CLUB_DROP
+    assert club_bottom == pytest.approx(0.0254)
+    assert swing.LIFT_HEIGHT == pytest.approx(0.3298, abs=1e-4)
+
+
+def test_clamp_allows_lower_swing_lift():
+    swing = pytest.importorskip('mini_golf.manipulation.swing')
+    pose = {'joint_lift': swing.LIFT_HEIGHT}
+    assert arm.clamp_to_limits(quiet_node(), pose, min_lift=swing.SWING_MIN_LIFT) == pose
+    assert arm.clamp_to_limits(quiet_node(), pose)['joint_lift'] == arm.MIN_LIFT
+
+
+# --- camera maths ---
+
+INFO = SimpleNamespace(k=[300.0, 0.0, 200.0, 0.0, 310.0, 120.0, 0.0, 0.0, 1.0])
+
+
+def test_deproject_centre_pixel():
+    assert detection._deproject(INFO, 200, 120, 2.0) == pytest.approx((0.0, 0.0, 2.0))
+
+
+def test_deproject_offset_pixel():
+    x, y, z = detection._deproject(INFO, 260, 89, 1.5)
+    assert (x, y, z) == pytest.approx((60 * 1.5 / 300.0, -31 * 1.5 / 310.0, 1.5))
+
+
+def test_surface_to_center_moves_along_ray():
+    p = (0.3, -0.2, 1.1)
+    c = detection._surface_to_center(p, 0.02)
+    assert np.linalg.norm(c) == pytest.approx(np.linalg.norm(p) + 0.02)
+    assert np.cross(p, c) == pytest.approx([0.0, 0.0, 0.0], abs=1e-12)
+
+
+def test_surface_to_center_origin_unchanged():
+    assert detection._surface_to_center((0.0, 0.0, 0.0), 0.02) == (0.0, 0.0, 0.0)
+
+
+def test_depth_at_millimetres():
+    depth = np.full((20, 20), 1500, np.uint16)
+    assert detection._depth_at(depth, 10, 10) == pytest.approx(1.5)
+
+
+def test_depth_at_metres_ignores_invalid():
+    depth = np.full((20, 20), 2.0, np.float32)
+    depth[9, 9] = np.nan
+    depth[10, 10] = 0.0
+    depth[11, 11] = 50.0
+    assert detection._depth_at(depth, 10, 10) == pytest.approx(2.0)
+
+
+def test_depth_at_no_valid_reading():
+    assert detection._depth_at(np.zeros((20, 20), np.uint16), 5, 5) is None
+
+
+def test_depth_at_mostly_invalid_is_rejected():
+    # A robot part too close for the depth camera: most of the patch has no depth,
+    # only a few floor pixels around it do. That must not count as a reading.
+    depth = np.zeros((20, 20), np.uint16)
+    depth[8, 8] = depth[8, 12] = depth[12, 8] = 1400
+    assert detection._depth_at(depth, 10, 10) is None
+
+
+def test_confirm_rejects_flipping_detections(monkeypatch):
+    # Same view, the detector alternates between the ball and a false blob 1.9 m away.
+    readings = iter([(28.73, 12.01), (27.55, 13.50)])
+    monkeypatch.setattr(scan, '_fresh_frames', lambda node: True)
+    monkeypatch.setattr(scan.ball_detector, 'find_ball', lambda node: next(readings))
+    assert scan._confirm(quiet_node(), (27.55, 13.50)) is None
+
+
+def test_confirm_accepts_steady_detections(monkeypatch):
+    readings = iter([(1.01, 2.0), (0.99, 2.0)])
+    monkeypatch.setattr(scan, '_fresh_frames', lambda node: True)
+    monkeypatch.setattr(scan.ball_detector, 'find_ball', lambda node: next(readings))
+    assert scan._confirm(quiet_node(), (1.0, 2.0)) == pytest.approx((1.0, 2.0))
+
+
+def test_depth_at_clips_to_image():
+    depth = np.full((10, 10), 800, np.uint16)
+    assert detection._depth_at(depth, 0, 9, r=3) == pytest.approx(0.8)
+
+
+# --- head sweep ---
+
+def test_pan_positions_cover_range():
+    pans = scan._pan_positions()
+    assert pans[0] == pytest.approx(scan.PAN_MAX)
+    assert pans[-1] == pytest.approx(scan.PAN_MIN)
+    steps = [a - b for a, b in zip(pans, pans[1:])]
+    assert all(0 < s <= scan.PAN_STEP + 1e-9 for s in steps)
+    assert max(steps) - min(steps) == pytest.approx(0.0, abs=1e-9)
+
+
+# --- arm limits ---
+
+def test_clamp_to_limits_clamps_low_values():
+    pose = {'joint_lift': 0.1, 'joint_wrist_pitch': -3.0, 'joint_wrist_yaw': 1.0}
+    safe = arm.clamp_to_limits(quiet_node(), pose)
+    assert safe == {'joint_lift': arm.MIN_LIFT, 'joint_wrist_pitch': arm.MIN_WRIST_PITCH,
+                    'joint_wrist_yaw': 1.0}
+    assert pose['joint_lift'] == 0.1        # input not modified
+
+
+def test_clamp_to_limits_leaves_safe_pose():
+    pose = {'joint_lift': 0.9, 'wrist_extension': 0.2}
+    assert arm.clamp_to_limits(quiet_node(), pose) == pose
+
+
+# --- ball obstacle for Nav2 ---
+
+def test_ball_obstacle_points_around_ball_in_height_window():
+    bo = pytest.importorskip('mini_golf.navigation.ball_obstacle')
+    pts = bo.points((27.5, 13.5))
+    assert pts[0] == pytest.approx((27.5, 13.5, bo.POINT_HEIGHT))
+    assert all(math.hypot(x - 27.5, y - 13.5) <= bo.SPREAD + 1e-9 for x, y, _ in pts)
+    assert all(0.0 < z < 2.0 for _, _, z in pts)    # nav2_params ball min/max_obstacle_height
+
+
+# --- test mode: hole from the start pose, odometry route around the ball ---
+
+def test_hole_from_start_ahead_and_left():
+    course = pytest.importorskip('mini_golf.game.course')
+    old = course.HOLE_FROM_START
+    try:
+        course.HOLE_FROM_START = (3.0, 1.0)
+        assert course.hole_from_start((1.0, 2.0, 0.0)) == pytest.approx((4.0, 3.0))
+        # facing +y: ahead is +y, left is -x
+        assert course.hole_from_start((0.0, 0.0, math.pi / 2)) == pytest.approx((-1.0, 3.0))
+    finally:
+        course.HOLE_FROM_START = old
+
+
+def test_route_straight_when_ball_is_clear():
+    od = pytest.importorskip('mini_golf.navigation.odom_drive')
+    assert od.route((0.0, 0.0), (2.0, 0.0), ball_xy=(1.0, 2.0)) == [(2.0, 0.0)]
+    assert od.route((0.0, 0.0), (2.0, 0.0)) == [(2.0, 0.0)]
+
+
+@pytest.mark.parametrize('ball', [(1.0, 0.0), (1.0, 0.1), (1.0, -0.2), (0.5, 0.3)])
+def test_route_goes_around_ball(ball):
+    od = pytest.importorskip('mini_golf.navigation.odom_drive')
+    start, goal_xy = (0.0, 0.0), (2.0, 0.0)
+    pts = od.route(start, goal_xy, ball_xy=ball)
+    assert pts[-1] == goal_xy and len(pts) == 2
+    legs = [start] + pts
+    for a, b in zip(legs, legs[1:]):
+        assert od.segment_distance(ball, a, b) >= od.AVOID_RADIUS - 1e-9
+
+
+def test_route_to_real_shot_pose_avoids_ball():
+    # Robot starts facing the ball 2 m ahead; the shot pose is beside the ball.
+    od = pytest.importorskip('mini_golf.navigation.odom_drive')
+    ball, hole = (2.0, 0.0), (4.0, 0.0)
+    gx, gy, _ = moving.shot_pose(ball, hole)
+    pts = od.route((0.0, 0.0), (gx, gy), ball_xy=ball)
+    legs = [(0.0, 0.0)] + pts
+    assert all(od.segment_distance(ball, a, b) >= od.AVOID_RADIUS - 1e-9 for a, b in zip(legs, legs[1:]))

@@ -1,0 +1,297 @@
+# Testing on the robot
+
+Step-by-step checks, from the software install up to a full shot. All commands
+run on the robot's computer. T1 / T2 / T3 = terminal 1 / 2 / 3, and every
+terminal needs `source ~/ament_ws/install/setup.bash` first.
+
+Parts A and B check navigation on the WVH map. Part C checks each game part and
+then the full shot, on the real course or in test mode (`use_map` in
+`config/course.yaml`, see the README).
+
+---
+
+## A. Setup and checks
+
+### 1. Software (once)
+
+```bash
+# All three must be listed
+ros2 pkg list | grep -E 'nav2_regulated_pure_pursuit_controller|nav2_bringup|spatio_temporal_voxel_layer'
+
+# Note the stretch_ros2 version (this code was written against the humble branch, May 2026)
+git -C ~/ament_ws/src/stretch_ros2 log -1 --oneline
+
+# Unit tests: expect no failures
+cd ~/mini_golf && python3 -m pytest -q -p no:anyio
+```
+
+If a package is missing, stop here: Nav2 won't start without it.
+
+### 2. Prepare the robot (every session, T1)
+
+```bash
+stretch_free_robot_process.py     # free the hardware from any other process using it
+stretch_robot_home.py             # home the joints (needed after every power-on)
+stretch_robot_stow.py             # stow the arm before driving
+```
+
+Put the robot somewhere in open space in WVH that you can find on the map.
+
+### 3. Launch navigation (T1, leave it running)
+
+```bash
+ros2 launch ~/mini_golf/launch/mini_golf_nav.launch.py
+```
+
+Wait until the log shows `Managed nodes are active` twice (localization and
+navigation), about 10–20 s. Messages about waiting for transforms before that are
+normal. This also starts the driver and the lidar: don't start
+`stretch_driver.launch.py` separately.
+
+RViz opens on the robot's screen. If you're working over SSH without a screen,
+launch with `use_rviz:=false` and run RViz on a laptop on the same network with the
+same `ROS_DOMAIN_ID`:
+
+```bash
+# On the laptop
+source /opt/ros/humble/setup.bash
+ros2 launch nav2_bringup rviz_launch.py
+```
+
+### 4. Start the head camera (T2, leave it running)
+
+```bash
+ros2 launch stretch_core d435i_low_resolution.launch.py
+```
+
+Needed to find the ball. Nav2's depth-camera obstacle layer is off by default
+(the camera sees the club as an obstacle), so Nav2 only uses the lidar; see
+[navigation.md](navigation.md).
+
+### 5. Check the wiring (T3)
+
+```bash
+ros2 topic echo /mode --once                 # expect: data: navigation
+ros2 topic hz /scan_filtered                 # expect ~10 Hz; Ctrl-C to stop
+ros2 topic info -v /stretch/cmd_vel          # expect subscriber stretch_driver,
+                                             # publishers controller_server and behavior_server
+ros2 topic hz /camera/depth/color/points     # expect messages; Ctrl-C to stop
+```
+
+If `/mode` isn't `navigation`, run `ros2 service call /switch_to_navigation_mode std_srvs/srv/Trigger`.
+
+### 6. Localize
+
+1. In RViz click **2D Pose Estimate**, then click where the robot really is on the
+   map and drag in the direction it faces.
+2. Check the red laser points line up with the map's walls. If not, set the pose again.
+3. Read back the pose AMCL now has (T3):
+
+   ```bash
+   ros2 run tf2_ros tf2_echo map base_link     # Ctrl-C after a few lines
+   ```
+
+   `Translation` is x, y; the last number of `RPY (radian)` is the yaw. Write these
+   down: the start pose is a handy known-good goal to return to.
+4. Check it: repeat step 1 until this prints `LOCALIZED` (exit code 0):
+
+   ```bash
+   python3 ~/mini_golf/scripts/check_localization.py
+   ```
+
+---
+
+## B. Navigation
+
+### 1. Choose test goals
+
+Pick goals 1–2 m away in open floor. To read a point's coordinates, click
+**Publish Point** in RViz, click the spot, and read it from:
+
+```bash
+ros2 topic echo /clicked_point --once
+```
+
+Choose the yaw yourself (radians, 0 = map +x, 1.57 = +y, 3.14 = -x, -1.57 = -y).
+Mark the goal spot on the floor with tape (a cross under the robot's centre and a
+line for the heading) so you can measure the real error later.
+
+### 2. Nav2 on its own
+
+In RViz click **Nav2 Goal** and click/drag a goal ~1 m away. Check:
+
+- the green planned path appears, and the robot turns to face it, then drives
+  along it smoothly without stopping and starting;
+- it stops within ~15 cm of the goal (Nav2's tolerance).
+
+The same from the command line (QZ = sin(YAW/2), QW = cos(YAW/2); Ctrl-C to cancel):
+
+```bash
+ros2 action send_goal --feedback /navigate_to_pose nav2_msgs/action/NavigateToPose "{pose: {header: {frame_id: map}, pose: {position: {x: X, y: Y}, orientation: {z: QZ, w: QW}}}}"
+```
+
+If it plans but doesn't move, go back to A.5 (`/mode` and `/stretch/cmd_vel`).
+Pressing the runstop at any time stops it.
+
+### 3. go_to_goal (T3)
+
+```bash
+python3 ~/mini_golf/scripts/go_to_goal.py X Y YAW
+```
+
+For example, after a Nav2-only move, send the start pose from A.6 to come back.
+With the final approach switched off (the current setting, see
+[navigation.md](navigation.md)), watch for:
+
+```
+Nav2: going to (X, Y, YAW)
+Nav2 done (final approach disabled): 8.2 cm, 4.1 deg from goal
+Reached goal
+```
+
+With it switched on, the middle line is instead one `Final approach N: ... cm, ... deg
+from goal` line per attempt.
+
+`echo $?` afterwards prints `0` on success, `1` on failure. Ctrl-C cancels the goal
+and stops the base. If it misbehaves, see the tuning tables in
+[navigation.md](navigation.md#tuning).
+
+### 4. Measure accuracy
+
+Send the taped goal 3–5 times, from different start positions (use Nav2 Goal in RViz
+to move away in between). Each time record:
+
+- the `Nav2 done` (or last `Final approach N:`) line: the error relative to AMCL;
+- the tape-measured error from the floor mark (error relative to the real floor;
+  expect this to be bigger, AMCL is typically good to ~5–10 cm);
+- the time taken (and, with the final approach on, how many attempts it needed).
+
+### 5. Obstacles not on the map
+
+1. Put a box in the middle of a path the robot will take, then send a goal past it.
+   Nav2 should plan around it (RViz shows the box in the costmap). Use a box taller
+   than the lidar (17 cm): with the depth camera layer off, lower things aren't seen.
+2. Only with the final approach on: put a box ~25 cm in front of where the robot
+   will stop, with the goal set so the final approach drives towards it. It should
+   log `Obstacle in the way, waiting`, continue if you remove the box within 10 s,
+   and otherwise fail with `Still blocked, giving up`.
+
+### 6. Speed up (only once B.2–B.5 work)
+
+Edit `desired_linear_vel` in `~/mini_golf/config/nav2_params.yaml`
+(0.2 now; the starter used up to 0.3 m/s), then restart the launch (Ctrl-C in
+T1 and run A.3 again, then set the pose again).
+
+---
+
+## C. Game parts and the full shot
+
+Keep T1 (navigation) and T2 (camera) running. Give the arm room: it moves out to
+the robot's right side.
+
+- **Real course** (`use_map: true`): localize first (A.6). Before C.4, set the
+  hole: run `python3 ~/mini_golf/scripts/set_hole.py --once` (T3) and click the
+  hole with **Publish Point** in RViz; it is saved to `config/course.yaml`.
+- **Test mode** (`use_map: false`): no localizing. Put the robot where it will
+  start, measure from it to the hole, and set `hole_from_start: [ahead, left]` in
+  `config/course.yaml`. Positions in C.4 are then in the odom frame, and
+  `run_detection.py` / `run_scan.py` still print map-frame numbers (only useful
+  relative to each other).
+
+### 1. Startup (T3)
+
+```bash
+python3 ~/mini_golf/scripts/run_startup.py
+```
+
+The robot homes (~30 s) and stows. It then lifts and extends the arm, turns the
+gripper outward, opens the claw for 2 s and closes it, raises the arm to the top,
+and turns the gripper to the front and then inward. The last log line is
+`Startup: done`. A `Clamped {'joint_lift': 0.3298...} -> {'joint_lift': 0.4}`
+warning near the start is normal: the arm stays above the basket until it's out
+for the swing. Check the arm never touches the basket on the base.
+
+### 2. Detection
+
+Put the ball on the floor about 1.2 m in front of the robot.
+
+```bash
+python3 ~/mini_golf/scripts/run_detection.py
+```
+
+Expect `detection: depth from /camera/aligned_depth_to_color/image_raw`, then five
+`[i] find_ball -> (x, y)` lines that agree to within a few cm. Compare them with
+**Publish Point** on the ball. Look at `output/debug/debug_color.png` (what the
+camera saw) and `output/debug/debug_mask.png`: the ball should be a white blob. If
+it isn't found, see the thresholds at the top of
+`src/mini_golf/perception/ball_detector.py`.
+
+### 3. Searching for the ball
+
+Put the ball somewhere around the robot (not straight ahead).
+
+```bash
+python3 ~/mini_golf/scripts/run_scan.py
+```
+
+The head sweeps from the left, across the front and round the right side to the
+back, at three tilts. It stops
+at `scan: ball at (x, y) in map`, then logs `Ball found at ...`. If the ball isn't
+seen anywhere, the base turns 90° and the head sweeps again.
+
+### 4. Lining up
+
+First with a ball position you give (map frame, read with **Publish Point** on the
+ball; in test mode an odom position):
+
+```bash
+python3 ~/mini_golf/scripts/run_line_up.py --ball X Y
+```
+
+Then with detection (the robot stows and searches first):
+
+```bash
+python3 ~/mini_golf/scripts/run_line_up.py
+```
+
+Expect `Lined up: robot at (...), 0.95 m from the ball, heading -N deg off pointing
+at the hole`. The robot faces along the ball-to-hole line but stands 0.95 m to the
+side of it, so the hole is N degrees to its right. That's correct, not an error:
+N is about 33 with the hole 1.5 m from the ball, 18 at 3 m and 9 at 6 m. Check on the floor that the robot faces the hole with the ball
+~0.95 m off its right side, where the club head passes, and that it didn't touch
+the ball on the way.
+
+### 5. Swing
+
+With the robot lined up from C.4 (clear the area around the arm):
+
+```bash
+python3 ~/mini_golf/scripts/run_swing.py
+```
+
+The arm extends, the club turns out, the arm lowers until the club is 1 in above
+the floor, and the wrist swings back to the side and then through the ball. The
+swing goes lower than startup's basket limit (lift 0.33 m): the first time, watch
+that nothing touches the basket or the floor. Expect a `move_to_pose has no duration arg; using
+default speed` warning: the installed hello_helpers can't speed up the downswing
+yet.
+
+### 6. Full shot
+
+```bash
+python3 ~/mini_golf/scripts/play.py
+```
+
+This runs C.1, C.3, C.4 and C.5 in a row. On the real course it first runs the
+localization check and stops with `Not localized` if it fails; in test mode it logs
+`test mode: hole at (...)` instead. The last log line is `Shot done. Now at
+...`. If no ball is found it assumes the ball is 1.5 m straight ahead
+(`fallback_ball_distance` in `config/course.yaml`).
+
+---
+
+## Stopping
+
+Ctrl-C in T1 and T2. If the navigation launch doesn't exit after ~10 s (Nav2's
+lifecycle manager sometimes hangs), press Ctrl-C again. Check nothing is left
+running with `ps aux | grep -E 'nav2|amcl|stretch_driver' | grep -v grep`.
