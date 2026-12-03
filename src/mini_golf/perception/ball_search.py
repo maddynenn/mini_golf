@@ -94,14 +94,7 @@ def _pan_positions():
 
 def _fresh_frames(node, timeout=FRAME_TIMEOUT):
     """Drop the frames we have and wait for new ones taken after the head stopped."""
-    node.latest_color = None
-    node.latest_depth = None
-    start = time.time()
-    while time.time() - start < timeout:
-        if node.latest_color is not None and node.latest_depth is not None:
-            return True
-        time.sleep(0.05)
-    return False
+    return ball_detector.wait_for_fresh_frames(node, timeout)
 
 
 def _confirm(node, first_hit):

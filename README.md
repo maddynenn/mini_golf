@@ -132,7 +132,7 @@ All of these need T1 running. The ones that look for the ball also need T2.
 | Command | What it does |
 |---|---|
 | `python3 ~/mini_golf/scripts/run_startup.py` | Only the startup routine (home, stow, claw, arm up, club inside) |
-| `python3 ~/mini_golf/scripts/run_detection.py` | Tilt the head down, save what the camera sees to `output/debug/`, print the ball position 5 times |
+| `python3 ~/mini_golf/scripts/run_detection.py [--frame base_link] [--n 20] [--pin X Y]` | Tilt the head down, save what the camera sees to `output/debug/`, print the ball position n times (default 5, map frame) with the median and spread; `--pin` ignores the white pin's pixels |
 | `python3 ~/mini_golf/scripts/run_look_at.py X Y [Z] [--frame F]` / `--follow` | Point the head camera at a point (default `base_link`), save a picture with the centre marked; or keep the head on the ball |
 | `python3 ~/mini_golf/scripts/run_scan.py` | Look around (and turn the base) until the ball is found |
 | `python3 ~/mini_golf/scripts/run_line_up.py` | Find the ball and line up beside it; **no swing**. Add `--ball X Y` to skip finding it |

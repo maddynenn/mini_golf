@@ -115,3 +115,99 @@ def test_find_ball_no_depth_at_blob():
     u, v, rad, _ = ball_on_floor(0.3, 0.1)
     bgr, _ = frames([(u, v, rad, 1.0)])
     assert detection.find_ball(make_node(bgr, np.zeros((H, W), np.uint16))) is None
+
+
+# --- P2: frame, region of interest, pin exclusion, repeated measurements ---
+
+def test_detect_ball_reports_pixel_size_depth_and_frame():
+    u, v, rad, z = ball_on_floor(0.3, 0.1)
+    d = detection.detect_ball(make_node(*frames([(u, v, rad, z)])), frame='base_link')
+    assert (d.x, d.y) == pytest.approx((0.3, 0.1), abs=0.01)
+    assert d.z == pytest.approx(R, abs=0.01)
+    assert (d.u, d.v) == pytest.approx((u, v), abs=1) and d.radius_px == pytest.approx(rad, rel=0.3)
+    assert d.depth == pytest.approx(z, abs=0.005) and d.frame == 'base_link'
+
+
+def test_roi_only_looks_inside_the_region():
+    u, v, rad, z = ball_on_floor(0.3, 0.1)
+    node = make_node(*frames([(u, v, rad, z)]))
+    assert detection.detect_ball(node, roi=(u - 20, v - 20, u + 20, v + 20)) is not None
+    assert detection.detect_ball(node, roi=(0, 0, 50, 50)) is None
+
+
+def pin_and_ball_frames():
+    """A ball on the floor right under the camera, and next to it (touching in the
+    image, so the two white blobs merge) the top of a pin 0.3 m up."""
+    ball = ball_on_floor(0.0, 0.0)                     # pixel (212, 120)
+    pin_depth = CAM_HEIGHT - 0.30
+    pin_u = ball[0] + 31                               # touches the ball's disk
+    pin = (pin_u, ball[1], 25, pin_depth)              # ~6 cm radius at that depth
+    pin_xy = ((pin_u - CX) * pin_depth / FX, 0.0)      # its axis on the floor (~7 cm away)
+    return frames([pin, ball]), pin_xy
+
+
+def test_ball_merged_with_the_pin_is_not_found_without_exclusion():
+    (bgr, depth), _ = pin_and_ball_frames()
+    assert detection.detect_ball(make_node(bgr, depth)) is None
+
+
+def test_excluding_the_pin_finds_the_ball_touching_it():
+    (bgr, depth), (px, py) = pin_and_ball_frames()
+    shape = SimpleNamespace(diameter_at_ball_height=0.07, max_diameter=0.121)
+    pin = detection.pin_exclusion(px, py, shape)
+    d = detection.detect_ball(make_node(bgr, depth), exclude=[pin])
+    assert d is not None and (d.x, d.y) == pytest.approx((0.0, 0.0), abs=0.01)
+
+
+def test_remove_excluded_by_height_and_radius():
+    # identity camera -> frame, so pixel 3D points are easy to place
+    info = SimpleNamespace(k=[100.0, 0.0, 0.0, 0.0, 100.0, 0.0, 0.0, 0.0, 1.0])
+    mask = np.zeros((1, 6), np.uint8)
+    mask[0, :] = 255
+    depth = np.zeros((1, 6), np.float32)
+    cam_to_frame = np.eye(4)
+    cam_to_frame[2, 3] = -0.9   # height = depth - 0.9
+    # pixel u at depth z -> x = u * z / 100, y = 0
+    depth[0, 1] = 1.0          # x 0.01, height 0.10 (high): within high_radius 0.1 -> removed
+    depth[0, 2] = 0.92         # x 0.018, height 0.02 (low): within low_radius 0.04 -> removed
+    depth[0, 4] = 0.92         # x 0.037, low: within low_radius 0.04 -> removed
+    depth[0, 5] = 1.0          # x 0.05, high: within 0.1 -> removed
+    exclude = [detection.Exclusion(0.0, 0.0, 0.04, 0.1)]
+    out = detection._remove_excluded(mask, depth, info, 1.0, 1.0, cam_to_frame, exclude)
+    assert list(out[0]) == [255, 0, 0, 255, 0, 0]     # 0 and 3 have no depth: kept
+
+
+def test_remove_excluded_keeps_low_pixels_outside_the_base():
+    info = SimpleNamespace(k=[100.0, 0.0, 0.0, 0.0, 100.0, 0.0, 0.0, 0.0, 1.0])
+    mask = np.full((1, 1), 255, np.uint8)
+    depth = np.zeros((1, 1), np.float32)
+    cam_to_frame = np.eye(4)
+    cam_to_frame[0, 3] = 0.06                          # the point is 6 cm from the axis
+    cam_to_frame[2, 3] = -0.9
+    depth[0, 0] = 0.92                                 # height 0.02: low (ball height)
+    exclude = [detection.Exclusion(0.0, 0.0, 0.04, 0.1)]
+    assert detection._remove_excluded(mask, depth, info, 1.0, 1.0, cam_to_frame, exclude)[0, 0] == 255
+
+
+def test_measure_ball_median_and_spread(monkeypatch):
+    readings = iter([(1.00, 2.00), None, (1.02, 2.00), (0.99, 2.01), (1.01, 1.99)])
+    monkeypatch.setattr(detection, 'wait_for_fresh_frames', lambda node, timeout: True)
+
+    def fake_detect(node, frame, roi, exclude, quiet):
+        r = next(readings)
+        return None if r is None else detection.Detection(r[0], r[1], R, 0, 0, 1.0, 1.0, frame)
+
+    monkeypatch.setattr(detection, 'detect_ball', fake_detect)
+    node = SimpleNamespace(get_logger=lambda: SimpleNamespace(info=lambda *a: None,
+                                                               warn=lambda *a: None))
+    m = detection.measure_ball(node, frame='base_link', n=5)
+    assert (m.x, m.y) == pytest.approx((1.005, 2.0)) and m.count == 4
+    assert m.spread == pytest.approx(np.hypot(0.015, 0.01), abs=1e-6)   # (0.99, 2.01)
+
+
+def test_measure_ball_too_few_sightings(monkeypatch):
+    monkeypatch.setattr(detection, 'wait_for_fresh_frames', lambda node, timeout: True)
+    monkeypatch.setattr(detection, 'detect_ball', lambda *a, **k: None)
+    node = SimpleNamespace(get_logger=lambda: SimpleNamespace(info=lambda *a: None,
+                                                               warn=lambda *a: None))
+    assert detection.measure_ball(node, n=3) is None

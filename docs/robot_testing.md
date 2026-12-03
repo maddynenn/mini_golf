@@ -220,11 +220,30 @@ python3 ~/mini_golf/scripts/run_detection.py
 ```
 
 Expect `detection: depth from /camera/aligned_depth_to_color/image_raw`, then five
-`[i] find_ball -> (x, y)` lines that agree to within a few cm. Compare them with
-**Publish Point** on the ball. Look at `output/debug/debug_color.png` (what the
-camera saw) and `output/debug/debug_mask.png`: the ball should be a white blob. If
-it isn't found, see the thresholds at the top of
-`src/mini_golf/perception/ball_detector.py`.
+`[i] find_ball -> (x, y)` lines that agree to within a few cm, and a `Median
+(...), spread ... cm` line. Compare them with **Publish Point** on the ball. Look
+at `output/debug/debug_color.png` (what the camera saw) and
+`output/debug/debug_mask.png`: the ball should be a white blob. If it isn't found,
+see the thresholds at the top of `src/mini_golf/perception/ball_detector.py`.
+
+To check accuracy relative to the robot (no localization needed), report in
+`base_link` (x forward, y left, from the middle of the base) and compare with a
+tape measure, with the ball at about 0.5, 1, 2 and 3 m:
+
+```bash
+python3 ~/mini_golf/scripts/run_detection.py --frame base_link --n 20
+```
+
+Good: a spread of about 1 cm at 1 m and 3 cm at 3 m. Then stand the pin on the
+floor, put the ball touching it, and give the pin's position (`base_link`, at the
+middle of its base) so its white pixels are ignored:
+
+```bash
+python3 ~/mini_golf/scripts/run_detection.py --frame base_link --n 20 --pin 1.5 0.0
+```
+
+The ball should still be found (without `--pin` it usually isn't: the ball and pin
+merge into one white blob).
 
 ### 2a. Pointing the head
 

@@ -2,6 +2,12 @@
 
     setup(node)              subscribe to the camera, tilt the head down
     find_ball(node)          ball (x, y) in FLOOR_FRAME from the latest frames, or None
+    detect_ball(node, frame=, roi=, exclude=, quiet=)
+                             the same as a Detection (position, pixel, size, depth),
+                             in any frame (e.g. base_link), optionally only inside a
+                             region of the image and ignoring the pin's pixels
+    measure_ball(node, frame, n)   median and spread over n fresh frames (still ball)
+    pin_exclusion(x, y, shape)     an Exclusion for the target, for exclude=
     save_debug_images(node)  write the current frame + white mask to output/debug/
 
 Uses the head D435i camera (same topic names in sim and on the real robot):
@@ -26,6 +32,7 @@ detected yet: its position is set in config/course.yaml.
 """
 import os
 import time
+from collections import namedtuple
 
 import numpy as np
 from rclpy.time import Time
@@ -130,8 +137,45 @@ def setup(node):
     _wait_for_frames(node, timeout=10.0)
 
 
-def find_ball(node):
-    """Return the white golf ball's (x, y) in FLOOR_FRAME, or None if not seen."""
+Detection = namedtuple('Detection', 'x y z u v radius_px depth frame')
+# x, y, z: the ball's centre in `frame` (m). u, v: its pixel in the raw colour
+# image, radius_px its radius there (for a region of interest when tracking).
+# depth: camera to the ball's front surface (m).
+
+Exclusion = namedtuple('Exclusion', 'x y low_radius high_radius')
+# An upright object (the pin) whose white pixels must not count as ball, at
+# (x, y) in the detection frame: pixels within high_radius of its axis are
+# removed above EXCLUDE_SPLIT_HEIGHT, and within low_radius below it (the pin's
+# narrow base, so a ball touching it keeps most of its pixels).
+EXCLUDE_SPLIT_HEIGHT = 2 * BALL_RADIUS + 0.01   # m, a ball is never taller than this
+EXCLUDE_MARGIN = 0.005                          # m added to the object's radius
+
+
+def pin_exclusion(x, y, shape):
+    """Exclusion for a target shape with diameter_at_ball_height and
+    max_diameter (e.g. game.course.TARGET_SHAPE) standing at (x, y)."""
+    return Exclusion(x, y, shape.diameter_at_ball_height / 2 + EXCLUDE_MARGIN,
+                     shape.max_diameter / 2 + EXCLUDE_MARGIN)
+
+
+def find_ball(node, frame=None, roi=None, exclude=(), quiet=False):
+    """Return the white golf ball's (x, y) in frame (default FLOOR_FRAME), or None
+    if not seen. See detect_ball() for the options."""
+    d = detect_ball(node, frame, roi, exclude, quiet)
+    return None if d is None else (d.x, d.y)
+
+
+def detect_ball(node, frame=None, roi=None, exclude=(), quiet=False):
+    """The best golf-ball candidate in the latest frames, as a Detection, or None.
+
+    frame: frame to report in (default FLOOR_FRAME); its z = 0 must be the floor
+        (map, odom and base_link all are).
+    roi: (u0, v0, u1, v1) in raw colour-image pixels: only look inside it.
+    exclude: Exclusion()s (e.g. the pin) whose white pixels aren't ball.
+    quiet: don't log every rejected blob (for running on every frame).
+    """
+    frame = FLOOR_FRAME if frame is None else frame
+    info_log = (lambda *a: None) if quiet else node.get_logger().info
     color_msg = node.latest_color
     depth_msg = node.latest_depth
     info = node.depth_info
@@ -141,13 +185,22 @@ def find_ball(node):
 
     bgr = _bridge.imgmsg_to_cv2(color_msg, desired_encoding='bgr8')
     depth = _bridge.imgmsg_to_cv2(depth_msg, desired_encoding='passthrough')
+    camera_frame = depth_msg.header.frame_id
 
     # Lots of things are white, so several blobs may match. Try them biggest
     # first and keep the first one that has valid depth, is golf-ball sized at
     # that depth, and sits on the floor.
     sx = depth.shape[1] / bgr.shape[1]
     sy = depth.shape[0] / bgr.shape[0]
-    for u, v, radius_px in _find_ball_blobs(node, bgr):
+    mask = white_mask(bgr)
+    if roi is not None:
+        mask = _crop_mask(mask, roi)
+    if exclude:
+        tf = _lookup(node, frame, camera_frame)
+        if tf is None:
+            return None
+        mask = _remove_excluded(mask, depth, info, sx, sy, _matrix(tf), exclude)
+    for u, v, radius_px in _find_ball_blobs(node, bgr, mask, quiet):
         # The blob pixel is in the colour image; sample depth at the matching
         # pixel (scaled in case depth and colour differ in resolution). Shrink
         # the patch for small (far) blobs so it doesn't read the floor behind.
@@ -155,35 +208,77 @@ def find_ball(node):
         r = max(1, min(DEPTH_PATCH // 2, int(radius_px * sx / 2)))
         z = _depth_at(depth, du, dv, r)
         if z is None:
-            node.get_logger().info(f'find_ball: blob at ({u}, {v}) has no valid depth, skipping')
+            info_log(f'find_ball: blob at ({u}, {v}) has no valid depth, skipping')
             continue
 
         # A golf ball at depth z should look about fx * R / z pixels in radius.
         expected_px = info.k[0] * BALL_RADIUS / z
         ratio = (radius_px * sx) / expected_px if expected_px > 0 else 0.0
         if not SIZE_RATIO_MIN <= ratio <= SIZE_RATIO_MAX:
-            node.get_logger().info(
-                f'find_ball: blob at ({u}, {v}) is {ratio:.1f}x golf-ball size at '
-                f'{z:.2f} m, skipping')
+            info_log(f'find_ball: blob at ({u}, {v}) is {ratio:.1f}x golf-ball size at '
+                     f'{z:.2f} m, skipping')
             continue
 
         point_cam = _deproject(info, du, dv, z)
         point_cam = _surface_to_center(point_cam, BALL_RADIUS)   # front face -> ball centre
-        point_floor = _to_floor_frame(node, point_cam, depth_msg.header.frame_id)
+        point_floor = _to_floor_frame(node, point_cam, camera_frame, frame)
         if point_floor is None:
             return None                          # TF is broken; other blobs won't help
 
         height = point_floor[2]
         if not MIN_BALL_HEIGHT <= height <= MAX_BALL_HEIGHT:
-            node.get_logger().info(
-                f'find_ball: blob at ({u}, {v}) is {height:.2f} m above the floor, not a ball')
+            info_log(f'find_ball: blob at ({u}, {v}) is {height:.2f} m above the floor, not a ball')
             continue
 
-        node.get_logger().info(
-            f'find_ball: ball at ({point_floor[0]:.2f}, {point_floor[1]:.2f}) in {FLOOR_FRAME}')
-        return (point_floor[0], point_floor[1])
+        info_log(f'find_ball: ball at ({point_floor[0]:.2f}, {point_floor[1]:.2f}) in {frame}')
+        return Detection(point_floor[0], point_floor[1], point_floor[2], u, v, radius_px, z, frame)
 
     return None
+
+
+BallMeasurement = namedtuple('BallMeasurement', 'x y spread count')
+# x, y: median of the detections (m). spread: the largest distance of any
+# detection from the median (m). count: how many frames saw the ball.
+MEASURE_FRAME_TIMEOUT = 3.0     # s to wait for each fresh frame
+
+
+def measure_ball(node, frame=None, n=5, min_count=None, exclude=(), roi=None):
+    """Detect the ball on n fresh frames and return a BallMeasurement (median
+    position and spread), or None if it was seen on fewer than min_count of
+    them (default: more than half). For precise, still-ball positions."""
+    min_count = n // 2 + 1 if min_count is None else min_count
+    points = []
+    for _ in range(n):
+        if not wait_for_fresh_frames(node, MEASURE_FRAME_TIMEOUT):
+            node.get_logger().warn('measure_ball: no fresh camera frame')
+            continue
+        d = detect_ball(node, frame, roi, exclude, quiet=True)
+        if d is not None:
+            points.append((d.x, d.y))
+    if len(points) < min_count:
+        node.get_logger().info(f'measure_ball: ball seen on {len(points)} of {n} frames')
+        return None
+    return summarise(points)
+
+
+def summarise(points):
+    """BallMeasurement of a list of (x, y): median and largest distance from it."""
+    xs, ys = np.array([p[0] for p in points]), np.array([p[1] for p in points])
+    mx, my = float(np.median(xs)), float(np.median(ys))
+    spread = float(np.max(np.hypot(xs - mx, ys - my)))
+    return BallMeasurement(mx, my, spread, len(points))
+
+
+def wait_for_fresh_frames(node, timeout):
+    """Drop the frames we have and wait for new colour and depth ones. True if they came."""
+    node.latest_color = None
+    node.latest_depth = None
+    start = time.time()
+    while time.time() - start < timeout:
+        if node.latest_color is not None and node.latest_depth is not None:
+            return True
+        time.sleep(0.02)
+    return False
 
 
 def save_debug_images(node):
@@ -220,9 +315,11 @@ def _wait_for_frames(node, timeout):
                            'sim: launched with use_cameras:=true?)')
 
 
-def _find_ball_blobs(node, bgr):
-    """Roughly circular white blobs -> [(u, v, radius_px), ...], biggest first."""
-    mask = white_mask(bgr)
+def _find_ball_blobs(node, bgr, mask=None, quiet=False):
+    """Roughly circular white blobs -> [(u, v, radius_px), ...], biggest first.
+    mask: the white mask to use (default white_mask(bgr))."""
+    if mask is None:
+        mask = white_mask(bgr)
 
     contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     blobs = []
@@ -244,7 +341,8 @@ def _find_ball_blobs(node, bgr):
         blobs.append((area, u, v, float(np.sqrt(area / np.pi))))
 
     if not blobs:
-        node.get_logger().warn('find_ball: no white circular blob found')
+        if not quiet:
+            node.get_logger().warn('find_ball: no white circular blob found')
         return []
 
     blobs.sort(reverse=True)
@@ -309,8 +407,9 @@ def _surface_to_center(point_cam, radius):
     return (x * s, y * s, z * s)
 
 
-def _to_floor_frame(node, point_cam, camera_frame):
-    """Transform a camera-frame point into FLOOR_FRAME via TF, with retries."""
+def _to_floor_frame(node, point_cam, camera_frame, frame=None):
+    """Transform a camera-frame point into frame (default FLOOR_FRAME) via TF, with retries."""
+    frame = FLOOR_FRAME if frame is None else frame
     ps = PointStamped()
     ps.header.frame_id = camera_frame
     ps.header.stamp = Time().to_msg()      # latest available transform
@@ -319,11 +418,70 @@ def _to_floor_frame(node, point_cam, camera_frame):
     for _ in range(30):
         try:
             tf = node.tf2_buffer.lookup_transform(
-                FLOOR_FRAME, camera_frame, Time(), timeout=Duration(seconds=1.0))
+                frame, camera_frame, Time(), timeout=Duration(seconds=1.0))
             out = do_transform_point(ps, tf)
             return (out.point.x, out.point.y, out.point.z)
         except Exception as e:               # TF not ready yet -> retry
-            node.get_logger().warn(f'find_ball: TF {camera_frame}->{FLOOR_FRAME} not ready ({e})')
+            node.get_logger().warn(f'find_ball: TF {camera_frame}->{frame} not ready ({e})')
             time.sleep(0.1)
-    node.get_logger().error(f'find_ball: gave up on TF {camera_frame}->{FLOOR_FRAME}')
+    node.get_logger().error(f'find_ball: gave up on TF {camera_frame}->{frame}')
     return None
+
+
+def _lookup(node, frame, camera_frame):
+    """TF frame <- camera_frame, or None (logged)."""
+    try:
+        return node.tf2_buffer.lookup_transform(frame, camera_frame, Time(),
+                                                timeout=Duration(seconds=1.0))
+    except Exception as e:                   # tf2 lookup / extrapolation errors
+        node.get_logger().error(f'find_ball: no TF {camera_frame}->{frame} ({e})')
+        return None
+
+
+def _matrix(tf):
+    """4x4 matrix of a TransformStamped."""
+    q, tr = tf.transform.rotation, tf.transform.translation
+    x, y, z, w = q.x, q.y, q.z, q.w
+    m = np.eye(4)
+    m[:3, :3] = [[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                 [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                 [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]]
+    m[:3, 3] = [tr.x, tr.y, tr.z]
+    return m
+
+
+def _crop_mask(mask, roi):
+    """mask with everything outside roi = (u0, v0, u1, v1) cleared."""
+    u0, v0, u1, v1 = (int(round(c)) for c in roi)
+    h, w = mask.shape[:2]
+    u0, u1 = max(0, min(u0, w)), max(0, min(u1, w))
+    v0, v1 = max(0, min(v0, h)), max(0, min(v1, h))
+    out = np.zeros_like(mask)
+    out[v0:v1, u0:u1] = mask[v0:v1, u0:u1]
+    return out
+
+
+def _remove_excluded(mask, depth, info, sx, sy, cam_to_frame, exclude):
+    """mask with the white pixels that belong to an Exclusion cleared. Each white
+    pixel with valid depth is placed in 3D (in the detection frame) and checked
+    against the exclusions; pixels with no depth are kept."""
+    vs, us = np.nonzero(mask)
+    if len(us) == 0:
+        return mask
+    du = np.clip(np.round(us * sx).astype(int), 0, depth.shape[1] - 1)
+    dv = np.clip(np.round(vs * sy).astype(int), 0, depth.shape[0] - 1)
+    z = depth[dv, du].astype(np.float64)
+    if depth.dtype == np.uint16:
+        z = z / 1000.0
+    valid = np.isfinite(z) & (z > 0.05) & (z < 10.0)
+    fx, fy, cx, cy = info.k[0], info.k[4], info.k[2], info.k[5]
+    cam = np.stack([(du - cx) * z / fx, (dv - cy) * z / fy, z, np.ones_like(z)])
+    world = cam_to_frame @ cam
+    drop = np.zeros(len(us), bool)
+    for e in exclude:
+        r = np.hypot(world[0] - e.x, world[1] - e.y)
+        radius = np.where(world[2] > EXCLUDE_SPLIT_HEIGHT, e.high_radius, e.low_radius)
+        drop |= valid & (r < radius)
+    out = mask.copy()
+    out[vs[drop], us[drop]] = 0
+    return out

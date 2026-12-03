@@ -79,7 +79,7 @@ def follow(node, seconds):
     end = time.time() + seconds
     seen = 0
     while time.time() < end:
-        ball = ball_detector.find_ball(node)
+        ball = ball_detector.find_ball(node, quiet=True)
         if ball is not None:
             seen += 1
             head.follow(node, (ball[0], ball[1], ball_detector.BALL_RADIUS), 'odom')

@@ -207,7 +207,7 @@ Update this table as work progresses.
 | Localization check before playing | `navigation/localization.py`, `scripts/check_localization.py` | Done (start only, course only) | yes |
 | Startup: home, stow, claw check, club tucked | `manipulation/startup.py` | Done | yes |
 | Arm moves that keep off the basket | `manipulation/arm.py` | Done (limits are placeholders) | partly |
-| Ball detection (white, ball-sized, on the floor; rejects robot parts with no depth) | `perception/ball_detector.py` | Done for still frames | yes |
+| Ball detection (white, ball-sized, on the floor; rejects robot parts with no depth) | `perception/ball_detector.py` | Done for still frames (extended in P2) | yes |
 | Ball search: head sweep (3 tilts), 3-frame confirmation, one 90° base turn | `perception/ball_search.py` | Partial (no hint, no relocation) | yes |
 | Where to stand: club head at impact on the ball, facing the target | `game/shot.py`, `CLUB_HEAD_AT_IMPACT` | Partial (fixed extension; no obstacle check) | not checked |
 | Drive to a pose with Nav2, ball marked as an obstacle (course) | `navigation/goal.py`, `navigation/ball_obstacle.py` | Done | yes |
@@ -231,7 +231,7 @@ Update this table as work progresses.
 | M3 | Club head position vs arm extension (+ measuring script) | Not started | | |
 | M4 | Swing calibration: speed to roll distance, direction scatter | Not started | | Needs M1, P2 |
 | P1 | Head control: look at a point, follow without blocking | Code ready | | Branch `gp-p1-head-control`. Checked against URDF kinematics. Test with `run_look_at.py` |
-| P2 | Ball detection rework (3D points, near the pin, fast mode) | Not started | | |
+| P2 | Ball detection rework (3D points, near the pin, fast mode) | Code ready | | Branch `gp-p2-ball-detection`. Test with `run_detection.py --frame base_link --n 20 [--pin X Y]` |
 | P3 | Pin detection and fusion with the set position | Not started | | |
 | P4 | Ball tracking after the swing | Not started | | Needs P1, P2 |
 | P5 | Hit judgement | Not started | | Needs P3, P4 |
@@ -690,27 +690,42 @@ if you change them.
 - **Why:** N4 needs the ball in `base_link` with cm accuracy. Tracking needs a
   fast detector run on every frame. The ball next to the white pin merges into
   one white blob.
-- **Build** (keep `find_ball()` working the same for existing callers):
-  - `find_ball(node, frame=None, roi=None, quiet=False)`:
-    - `frame` overrides `FLOOR_FRAME`;
-    - `roi` limits the search to an image region around a predicted pixel, for
-      tracking;
-    - `quiet` stops the per-blob log lines, which are too many at 15 fps.
-  - **Near the pin:** if the pin's position is known (P3), project the pin's
-    cylinder into the image and remove those pixels from the white mask before
-    looking for blobs. Also accept a ball blob that touches the pin region, if
-    its depth puts it at floor height next to the pin.
-  - `measure_ball(node, frame, n=5)`: median of n detections, with the spread.
-    Used by N4 and N5.
-  - Keep the confirmation logic in `ball_search` as it is.
-- **Offline test:** the existing detector tests plus new ones. Synthetic images
-  of a ball touching a pin should give the ball's position; detection in an ROI
-  should match the full-frame result; F3's camera covers the rest.
+- **Built** (`find_ball(node)` works the same for existing callers):
+  - `detect_ball(node, frame=None, roi=None, exclude=(), quiet=False)` returns
+    a `Detection(x, y, z, u, v, radius_px, depth, frame)`. The pixel, size and
+    depth are there for P4's region of interest.
+    - `frame` overrides `FLOOR_FRAME` (`base_link` works: its z = 0 is the
+      floor);
+    - `roi = (u0, v0, u1, v1)` limits the search to a raw-image region;
+    - `quiet` stops the per-blob log lines.
+    - `find_ball()` takes the same options and returns `(x, y)`.
+  - **Near the pin:** `exclude=[pin_exclusion(x, y, course.TARGET_SHAPE)]`.
+    - Each white pixel with valid depth is placed in 3D in the detection frame.
+    - Pixels within the pin's radius + 5 mm of its axis are removed: its widest
+      radius above ball height (`2 R + 1 cm`), its narrow base radius below. So
+      a ball touching the pin keeps nearly all its pixels.
+    - Pixels with no depth are kept.
+    - P3 supplies the pin position during play.
+  - `measure_ball(node, frame, n=5)` returns
+    `BallMeasurement(x, y, spread, count)`: the median over n fresh frames, or
+    None if the ball was seen on half or fewer of them. Used by N4, N5 and M3.
+  - `wait_for_fresh_frames(node, timeout)` is now shared with `ball_search`.
+    The confirmation logic in `ball_search` is unchanged.
+  - **Speed:** about 1 ms per frame at 424 × 240, and about 7 ms with the pin
+    exclusion, so it can run on every frame (15 fps) for tracking.
+- **Offline test** (done, `tests/test_ball_detector.py`):
+  - the `Detection` fields and frame;
+  - ROI in and out;
+  - a ball touching a white pin top (one merged blob) is not found without the
+    exclusion and is found with it;
+  - the exclusion's height and radius rules;
+  - `measure_ball` median, spread and too few sightings.
 - **Robot test (R1):** `run_detection.py --frame base_link --n 20`, with the
   ball at about 0.5, 1, 2 and 3 m.
   - **Pass:** position spread under about 1 cm at 1 m and about 3 cm at 3 m;
     distance error against a tape measure of a few cm.
-  - Then with the ball touching the pin: the ball is still found.
+  - Then with the ball touching the pin: `run_detection.py --frame base_link
+    --n 20 --pin X Y` still finds the ball.
 
 #### P3. Pin detection and fusion
 
@@ -1081,7 +1096,7 @@ goes in `config/`), update the **Status** table and the numbers in this file.
 | 2 | measure the real basket limits and lowest swing lift | M2 | 10 min |
 | 3 | `run_swing.py --speed S` (no ball) | M1 | 15 min |
 | 4 | `measure_club.py` | M3 | 15 min |
-| 5 | `run_detection.py --frame base_link --n 20` at 0.5–3 m, and next to the pin | P2 | 15 min |
+| 5 | `run_detection.py --frame base_link --n 20` at 0.5–3 m, and `--pin X Y` with the ball touching the pin | P2 | 15 min |
 | 6 | `run_target_detection.py` at 1–3 m, plus pin-move sensitivity | P3 | 15 min |
 | 7 | `run_look_at.py`, `--follow` | P1 | 10 min |
 | 8 | `run_track.py` with hand-rolled balls | P4 | 15 min |
