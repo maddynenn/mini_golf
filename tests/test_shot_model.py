@@ -1,0 +1,115 @@
+"""Tests for the swing calibration model (M4)."""
+import math
+import sys
+import os
+
+import numpy as np
+import pytest
+
+sm = pytest.importorskip('mini_golf.game.shot_model')
+
+TRUE = dict(k=0.6, decel=0.35, bias=math.radians(2.0), dir_sd=math.radians(1.5), dist_sd=0.08)
+
+
+def simulated_shots(n_per_speed=6, speeds=(1.0, 1.5, 2.0, 2.5), seed=3, track=True):
+    rng = np.random.default_rng(seed)
+    shots = []
+    for s in speeds:
+        for _ in range(n_per_speed):
+            heading = rng.uniform(-math.pi, math.pi)
+            start = tuple(rng.uniform(-2, 2, 2))
+            d = TRUE['k'] * s * s * (1 + rng.normal(0, TRUE['dist_sd']))
+            a = heading + TRUE['bias'] + rng.normal(0, TRUE['dir_sd'])
+            rest = (start[0] + d * math.cos(a), start[1] + d * math.sin(a))
+            pts = []
+            if track:
+                v0 = math.sqrt(2 * TRUE['decel'] * d)
+                t_stop = v0 / TRUE['decel']
+                for t in np.arange(0.5, t_stop + 1.0, 1 / 15):
+                    tt = min(t, t_stop)
+                    r = v0 * tt - TRUE['decel'] * tt * tt / 2
+                    pts.append((t, start[0] + r * math.cos(a) + rng.normal(0, 0.005),
+                                start[1] + r * math.sin(a) + rng.normal(0, 0.005)))
+            shots.append(sm.Shot(s, start, heading, rest, pts))
+    return shots
+
+
+def test_fit_recovers_the_model():
+    m = sm.fit(simulated_shots())
+    assert m.k == pytest.approx(TRUE['k'], rel=0.05)
+    assert m.decel == pytest.approx(TRUE['decel'], rel=0.1)
+    assert m.direction_bias == pytest.approx(TRUE['bias'], abs=math.radians(0.7))
+    assert m.direction_sd == pytest.approx(TRUE['dir_sd'], rel=0.4)
+    assert m.distance_sd == pytest.approx(TRUE['dist_sd'], rel=0.4)
+    assert (m.min_speed, m.max_speed, m.shots) == (1.0, 2.5, 24)
+
+
+def test_fit_without_tracks_keeps_the_default_deceleration():
+    m = sm.fit(simulated_shots(track=False))
+    assert m.decel == sm.DEFAULTS['decel'] and m.k == pytest.approx(TRUE['k'], rel=0.05)
+
+
+def test_fit_ignores_shots_where_the_ball_did_not_move():
+    shots = simulated_shots(n_per_speed=2) + [sm.Shot(2.0, (0, 0), 0.0, (0.01, 0.0), [])]
+    assert sm.fit(shots).shots == 8
+    with pytest.raises(ValueError):
+        sm.fit([sm.Shot(2.0, (0, 0), 0.0, (0.0, 0.0), [])])
+
+
+def test_speed_for_distance_is_the_inverse_and_clamped():
+    m = sm.ShotModel(k=0.5, decel=0.4, direction_bias=0, direction_sd=0.02, distance_sd=0.1,
+                     min_speed=0.5, max_speed=3.0)
+    assert m.speed_for_distance(m.distance(2.0)) == pytest.approx(2.0)
+    assert m.speed_for_distance(100.0) == 3.0 and m.speed_for_distance(0.0) == 0.5
+    assert m.max_distance == pytest.approx(4.5)
+    assert m.launch_speed(2.0) == pytest.approx(math.sqrt(2 * 0.4 * 2.0))
+
+
+def test_sample_has_the_scatter():
+    m = sm.ShotModel(k=0.5, decel=0.4, direction_bias=0.05, direction_sd=0.02, distance_sd=0.1,
+                     min_speed=0.5, max_speed=3.0)
+    rng = np.random.default_rng(0)
+    d, a = np.array([m.sample(2.0, rng) for _ in range(4000)]).T
+    assert d.mean() == pytest.approx(2.0, rel=0.02) and d.std() == pytest.approx(0.2, rel=0.1)
+    assert a.mean() == pytest.approx(0.05, abs=0.002) and a.std() == pytest.approx(0.02, rel=0.1)
+
+
+def test_roll_deceleration_from_a_track():
+    a, v0 = 0.5, 1.2
+    track = [(t, v0 * t - a * t * t / 2, 0.0) for t in np.arange(0.0, v0 / a, 0.1)]
+    track += [(v0 / a + 0.1 * k, v0 * v0 / (2 * a), 0.0) for k in range(10)]   # then at rest
+    assert sm.roll_deceleration(track) == pytest.approx(a, rel=0.02)
+    assert sm.roll_deceleration(track[:3]) is None
+
+
+def test_save_load_and_defaults(tmp_path):
+    f = tmp_path / 'cal.yaml'
+    m = sm.fit(simulated_shots(n_per_speed=2))
+    sm.save(m, path=str(f), note='test')
+    loaded = sm.load(str(f))
+    assert loaded.as_dict() == pytest.approx(m.as_dict(), rel=1e-3)
+    default = sm.load(str(tmp_path / 'missing.yaml'))
+    assert not default.calibrated and default.k == sm.DEFAULTS['k']
+
+
+def test_csv_round_trip(tmp_path):
+    path = str(tmp_path / 'swings.csv')
+    shots = simulated_shots(n_per_speed=1)
+    for i, s in enumerate(shots):
+        sm.append_shot(path, s, 'stopped' if i else 'lost', impact_speed=1.9, track_file=f't{i}.csv')
+    back = sm.read_shots(path)
+    assert len(back) == len(shots) - 1                       # the 'lost' one is left out
+    s, status, impact = back[0]
+    assert status == 'stopped' and impact == pytest.approx(1.9)
+    assert s.speed == pytest.approx(shots[1].speed) and s.rest == pytest.approx(shots[1].rest, abs=1e-4)
+    assert len(s.track) == len(shots[1].track)
+    assert len(sm.read_shots(path, statuses=('stopped', 'lost'))) == len(shots)
+
+
+def test_placement_hint():
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'scripts'))
+    cal = pytest.importorskip('calibrate_swing')
+    head = (0.0, -0.95)
+    assert cal.placement_hint((-0.03, -0.90), head) == '3 cm forward, 5 cm further out'
+    assert cal.placement_hint((0.02, -0.99), head) == '2 cm back, 4 cm closer in'
+    assert cal.placement_hint(head, head) == 'no change'

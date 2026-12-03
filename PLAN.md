@@ -229,7 +229,7 @@ Update this table as work progresses.
 | M1 | Swing speed control | Code ready | | Branch `gp-m1-swing-speed`. Blocks M4 and real shot strength. Test with `run_swing.py --speed S` |
 | M2 | Safe club lowering, tuck, "is tucked" guard | Code ready | | Branch `gp-m2-safe-swing`. Fixes the club landing on the ball. Test with `run_swing.py [--stop-before-downswing]`, `run_tuck.py` |
 | M3 | Club head position vs arm extension (+ measuring script) | Code ready | | Branch `gp-m3-club-geometry`. Test with `measure_club.py` (writes `config/club.yaml`) |
-| M4 | Swing calibration: speed to roll distance, direction scatter | Not started | | Needs M1, P2 |
+| M4 | Swing calibration: speed to roll distance, direction scatter | Code ready | | Branch `gp-m4-swing-calibration`. Test with `calibrate_swing.py` (writes `config/swing_calibration.yaml`) |
 | P1 | Head control: look at a point, follow without blocking | Code ready | | Branch `gp-p1-head-control`. Checked against URDF kinematics. Test with `run_look_at.py` |
 | P2 | Ball detection rework (3D points, near the pin, fast mode) | Code ready | | Branch `gp-p2-ball-detection`. Test with `run_detection.py --frame base_link --n 20 [--pin X Y]` |
 | P3 | Pin detection and fusion with the set position | Code ready | | Branch `gp-p3-target-detection`. Test with `run_target_detection.py --at X Y [--move-test]` |
@@ -635,26 +635,48 @@ if you change them.
 
 - **Why:** shot planning needs to know, for each swing speed, how far the ball
   rolls and how much the direction scatters, on the real floor.
-- **Build:**
-  - `scripts/calibrate_swing.py --speeds 1,2,3,4 --repeats 3`. For each run:
-    1. ask the person to place the ball at the impact spot (or use N4 to line
-       up on a ball);
-    2. detect the ball before;
-    3. swing at the speed;
-    4. wait, then find the ball with P4 tracking (or a search) and record where
-       it stopped.
+- **Built:**
+  - `scripts/calibrate_swing.py --speeds 1 1.5 2 2.5 --repeats 3 [--no-save]`.
+    For each shot:
+    1. guide the person (F4 `prompt`) to place the ball at the club head
+       (`swing.CLUB_HEAD_AT_IMPACT`, measured in `base_link`): "move it 3 cm
+       forward, 2 cm further out", until within 2 cm;
+    2. measure the ball (odom) and the robot's heading;
+    3. swing at the speed, measured (M1), with the head aimed along the shot
+       before the downswing and `tracker.track_shot` after it (P4);
+    4. append a row to `output/calibration/swings_<time>.csv`, plus a track CSV
+       per shot.
 
-    It logs rows to `output/calibration/swings.csv` and fits
-    `config/swing_calibration.yaml`.
-  - The fit, in `game/shot_model.py`:
-    - initial ball speed against swing speed;
-    - rolling deceleration (from distance, `d = v0² / (2·a)`);
-    - direction bias and standard deviation relative to the robot's heading;
-    - distance scatter.
-  - The model provides `sample_launch(speed, rng)`, giving a ball velocity in
-    `base_link` with noise, and `speed_for_distance(d)`.
-- **Offline test:** fit on synthetic data recovers the parameters.
-- **Robot-ready when:** M1, M2 and P2 are done (P4 helps but a search will do).
+    At the end it fits and writes `config/swing_calibration.yaml`.
+    `--fit-only CSV...` refits saved shots with no robot.
+  - The fit, `game/shot_model.fit(shots)`:
+    - roll distance = **K × speed²**, by least squares. Launch speed ∝ wrist
+      speed, and the roll is v0²/(2a);
+    - rolling deceleration: the median over tracks of a quadratic fit of
+      distance against time, up to the first point within 2 cm of where the
+      ball ended;
+    - direction bias and standard deviation relative to the robot's heading
+      (this includes any club face angle);
+    - relative distance scatter;
+    - the calibrated speed range.
+    - Only shots seen stopping are used, and those that moved more than 5 cm.
+  - `ShotModel`:
+    - `distance(speed)`, `speed_for_distance(d)` (clamped to the calibrated
+      range), `launch_speed(speed)`, `max_distance`;
+    - `sample(speed, rng)` gives a noisy `(distance, direction)`, for G3's
+      Monte Carlo;
+    - `shot_model.MODEL` is loaded at import, with rough defaults if there's no
+      file.
+  - Game code should pass `MODEL.decel` to `tracker.track_shot`
+    (`tracker.DECEL` is only the placeholder default).
+- **Offline test** (done):
+  - `tests/test_shot_model.py`: the fit recovers K, deceleration, bias and
+    scatter from synthetic shots with tracks; no tracks; non-moving shots
+    ignored; the inverse and clamping; the sampled scatter; save/load; the CSV
+    round trip; placement hints.
+  - A dry run of the script (fake arm, simulated placements and tracks) ended
+    tucked, wrote the CSVs and recovered the model; `--fit-only` refit them.
+- **Robot-ready when:** M1, M2, P2 and P4 are done (all are).
 - **Robot test (R1/R2):** run it in open floor, 3–5 speeds × 3 repeats (about
   20 min).
   - **Pass:** distance rises smoothly with speed.
@@ -1255,3 +1277,15 @@ Note strokes per game and every help request, with its cause.
   a separate trajectory client; M2's follow-through raises the club before
   turning the wrist; P2's pin exclusion works on 3D points rather than
   projecting a cylinder into the image.
+- 2026-12-03: F4, M3, P3, P4, M4 implemented and merged into `golf-planning`
+  ("Code ready"). Findings and changes:
+  - the driver runs one trajectory goal at a time, so tracking runs between the
+    downswing and the follow-through (`swing()` hooks), and `head.follow` is
+    limited to 4 Hz;
+  - the tracker starts its filter at the first detection (not at the resting
+    ball) and restarts it after bounces;
+  - the camera pin detector rejects white objects that continue past the pin's
+    width (walls), so a pin within ~0.2 m of a wall is found by the lidar only;
+  - M4 models distance as K·speed², with the deceleration from the tracks;
+  - order of work: all of P4 and M4 are before R1, since the R1 checklist uses
+    them.

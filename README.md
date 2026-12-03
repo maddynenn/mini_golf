@@ -139,6 +139,7 @@ All of these need T1 running. The ones that look for the ball also need T2.
 | `python3 ~/mini_golf/scripts/run_scan.py` | Look around (and turn the base) until the ball is found |
 | `python3 ~/mini_golf/scripts/run_line_up.py` | Find the ball and line up beside it; **no swing**. Add `--ball X Y` to skip finding it |
 | `python3 ~/mini_golf/scripts/run_swing.py [--speed S] [--stop-before-downswing]` | Only the swing, with the robot already next to the ball. `--speed` sets the downswing's wrist speed (rad/s, how hard it hits) and the measured speed is logged. `--stop-before-downswing` lowers the club, waits for Enter, then tucks without hitting |
+| `python3 ~/mini_golf/scripts/calibrate_swing.py [--speeds 1 1.5 2 2.5] [--repeats 3]` | Hit the ball at several speeds (you place it each time) and track where it stops; fits distance against speed and the direction scatter, writes `config/swing_calibration.yaml`. `--fit-only CSV` refits saved shots |
 | `python3 ~/mini_golf/scripts/measure_club.py` | Measure where the club head is at impact for several arm extensions (you place the ball against the club face each time); writes `config/club.yaml` |
 | `python3 ~/mini_golf/scripts/run_help.py [--choices y n]` | Test asking for help: stop, tuck the club, log `HELP NEEDED` and wait for a key press |
 | `python3 ~/mini_golf/scripts/run_tuck.py` | Tuck the club (high and inside, the pose to drive in) from any arm pose |
@@ -168,6 +169,7 @@ Without the robot:
 | Target size and colour (bowling pin) | `target_shape` in `config/course.yaml` |
 | Club length (24 in), club height (16 in), gap under the club (1 in) | `CLUB_REACH`, `CLUB_DROP`, `CLUB_CLEARANCE` in `src/mini_golf/robot_specs.py` |
 | Measured club head position at impact (overrides the club length above) | `config/club.yaml`, written by `measure_club.py` |
+| How far the ball rolls for each swing speed, and how straight | `config/swing_calibration.yaml`, written by `calibrate_swing.py` |
 | Swing angles, arm extension, downswing speed and its limits | top of `src/mini_golf/manipulation/swing.py` |
 | Tucked pose, basket limits | top of `src/mini_golf/manipulation/arm.py` |
 | Claw open time and angles, startup arm moves | top of `src/mini_golf/manipulation/startup.py` |
@@ -207,16 +209,18 @@ src/mini_golf/        the code
   manipulation/       startup.py, swing.py, arm.py (keeps the arm off the basket; tuck),
                       club.py (club head position against arm extension)
   game/               course.py (mode, target), shot.py (where to stand), play.py (the full shot),
-                      help.py (asking a person: log a message, wait for a key press)
+                      help.py (asking a person: log a message, wait for a key press),
+                      shot_model.py (swing speed -> roll distance and direction)
   devtools/           planning.py (path planning without the robot)
   robot_specs.py      measurements of the robot and the club
   paths.py, ros_utils.py   where files are; small ROS helpers
 launch/               ROS launch files
-config/               course.yaml, nav2_params.yaml, rviz/, club.yaml (once measured)
+config/               course.yaml, nav2_params.yaml, rviz/, club.yaml and
+                      swing_calibration.yaml (once measured)
 assets/maps/          WVH map, keepout zones, simulator map
 tests/                unit tests
 docs/                 navigation.md, path_planning.md, robot_testing.md (more detail)
-output/               debug images and planning pictures (not in git)
+output/               debug images, planning pictures, tracks, calibration data (not in git)
 archive/              early prototypes, kept for reference (not maintained)
 ```
 

@@ -399,6 +399,30 @@ also asks you to slide the ball ~10 cm along the face. Each point is logged
 against the hand measurements (`... cm off`). Afterwards the club is tucked and
 `config/club.yaml` is written. Expect a fit slope of about -1. Commit the file.
 
+### 5b. Calibrating the swing
+
+How far the ball rolls for each swing speed, and how straight it goes, on this
+floor. Needs a few metres of open floor in front of the robot, and ideally
+`config/club.yaml` from 5a:
+
+```bash
+python3 ~/mini_golf/scripts/calibrate_swing.py --speeds 1 1.5 2 2.5 --repeats 3
+```
+
+For each shot the terminal asks you to place the ball where the club head hits,
+then tells you how to move it (`move it 3 cm forward, 2 cm further out`) until it
+is within 2 cm. Step back; the robot swings and follows the ball until it stops
+(the club stays down until then). Each shot logs `... m, ... deg from straight
+ahead`. Fetch the ball for the next one; type `s` at a prompt to stop early. At
+the end the fit is logged (`distance = K * speed^2 (up to ... m ...)`,
+deceleration, direction ± scatter) and `config/swing_calibration.yaml` is
+written. Commit it, and re-run on each new floor surface. Saved shots can be
+refitted later without the robot:
+
+```bash
+python3 ~/mini_golf/scripts/calibrate_swing.py --fit-only output/calibration/swings_<time>.csv
+```
+
 ### 6. Full shot
 
 ```bash
