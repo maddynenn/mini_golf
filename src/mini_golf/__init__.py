@@ -4,7 +4,7 @@
     navigation/    drive to a pose (Nav2 on the map, or odometry in test mode)
     manipulation/  arm and wrist: startup pose and the swing
     game/          the course (mode, target position) and the full shot
-    devtools/      tools for testing without the robot (path planning)
+    devtools/      tools for testing without the robot (path planning, the simulator)
 
 Entry points are in scripts/; see the README.
 """

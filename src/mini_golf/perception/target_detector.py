@@ -39,8 +39,9 @@ MIN_VISIBLE_HEIGHT = 0.20   # m, the white points must reach at least this high.
 MAX_BASE_HEIGHT = 0.08      # m, ...and start at most this high (it stands on the floor)
 HEIGHT_MARGIN = 0.08        # m, points up to the target's height + this count
 CELL = 0.02                 # m, grid for finding the densest spot
-LIDAR_HEIGHT_DIAMETER = None  # m, width at the lidar's height; None = max_diameter
-LIDAR_GAP = 0.03            # m, returns further apart than this start a new cluster
+LIDAR_HEIGHT_FRACTION = 0.88  # the pin's width at the lidar's height (17 cm) / its widest
+                              # (a bowling pin: ~10.7 of 12.1 cm)
+LIDAR_GAP = 0.03            # m (+ 1.5 beam spacings at that range): further apart starts a new cluster
 WIDTH_TOLERANCE = 0.05      # m, cluster width may be off the expected by this much
 MIN_LIDAR_POINTS = 3
 
@@ -101,15 +102,20 @@ def camera_estimate(points, expected, camera_xy, shape):
     return _push_back((mx, my), camera_xy, mean_radius)
 
 
-def lidar_estimate(points_xy, expected, lidar_xy, shape):
+def lidar_estimate(points_xy, expected, lidar_xy, shape, beam_spacing=math.radians(0.5)):
     """The target's (x, y) from lidar returns ((x, y) in the frame, in scan
     order), or None: the cluster nearest expected whose width matches the
-    target at the lidar's height."""
-    diameter = LIDAR_HEIGHT_DIAMETER or shape.max_diameter
+    target at the lidar's height. beam_spacing (rad): the scan's angle
+    increment. A far pin is only a few beams wide, and the end beams fall up to
+    one spacing inside its edges on each side, so the measured width can be
+    short by up to 2 * spacing * range."""
+    diameter = LIDAR_HEIGHT_FRACTION * shape.max_diameter
     pts = [p for p in points_xy if math.hypot(p[0] - expected[0], p[1] - expected[1]) < SEARCH_RADIUS]
     clusters, current = [], []
     for p in pts:
-        if current and math.hypot(p[0] - current[-1][0], p[1] - current[-1][1]) > LIDAR_GAP:
+        # neighbouring returns on one object are about spacing * range apart
+        gap = LIDAR_GAP + 1.5 * beam_spacing * math.hypot(p[0] - lidar_xy[0], p[1] - lidar_xy[1])
+        if current and math.hypot(p[0] - current[-1][0], p[1] - current[-1][1]) > gap:
             clusters.append(current)
             current = []
         current.append(p)
@@ -120,9 +126,10 @@ def lidar_estimate(points_xy, expected, lidar_xy, shape):
         if len(c) < MIN_LIDAR_POINTS:
             continue
         width = math.hypot(c[-1][0] - c[0][0], c[-1][1] - c[0][1])
-        if abs(width - diameter) > WIDTH_TOLERANCE:
-            continue
         center = (sum(p[0] for p in c) / len(c), sum(p[1] for p in c) / len(c))
+        short_by = 2 * beam_spacing * math.hypot(center[0] - lidar_xy[0], center[1] - lidar_xy[1])
+        if not diameter - short_by - WIDTH_TOLERANCE <= width <= diameter + WIDTH_TOLERANCE:
+            continue
         dist = math.hypot(center[0] - expected[0], center[1] - expected[1])
         if best is None or dist < best[0]:
             best = (dist, center)
@@ -161,7 +168,7 @@ def camera_points(node, frame):
     bridge = ball_detector._bridge
     bgr = bridge.imgmsg_to_cv2(color, desired_encoding='bgr8')
     depth = bridge.imgmsg_to_cv2(depth_msg, desired_encoding='passthrough')
-    tf = ball_detector.lookup(node, frame, depth_msg.header.frame_id)
+    tf = ball_detector.lookup(node, frame, depth_msg.header.frame_id, depth_msg.header.stamp)
     if tf is None:
         return None, None
     m = ball_detector.transform_matrix(tf)
@@ -172,14 +179,15 @@ def camera_points(node, frame):
 
 
 def lidar_points(node, frame):
-    """(lidar returns [(x, y), ...] in frame in scan order, lidar (x, y)), or (None, None).
+    """(lidar returns [(x, y), ...] in frame in scan order, lidar (x, y), angle
+    increment), or (None, None, None).
     Needs goal.setup(node) (it subscribes to /scan_filtered as node.nav_scan)."""
     scan = getattr(node, 'nav_scan', None)
     if scan is None:
-        return None, None
-    tf = ball_detector.lookup(node, frame, scan.header.frame_id)
+        return None, None, None
+    tf = ball_detector.lookup(node, frame, scan.header.frame_id, scan.header.stamp)
     if tf is None:
-        return None, None
+        return None, None, None
     m = ball_detector.transform_matrix(tf)
     pts = []
     for i, r in enumerate(scan.ranges):
@@ -188,7 +196,7 @@ def lidar_points(node, frame):
         a = scan.angle_min + i * scan.angle_increment
         p = m @ np.array([r * math.cos(a), r * math.sin(a), 0.0, 1.0])
         pts.append((float(p[0]), float(p[1])))
-    return pts, (m[0, 3], m[1, 3])
+    return pts, (m[0, 3], m[1, 3]), abs(scan.angle_increment)
 
 
 def locate_target(node, expected, shape, frame, use_camera=True, use_lidar=True):
@@ -200,9 +208,9 @@ def locate_target(node, expected, shape, frame, use_camera=True, use_lidar=True)
         if pts is not None:
             cam = camera_estimate(pts, expected, cam_xy, shape)
     if use_lidar:
-        pts, lidar_xy = lidar_points(node, frame)
+        pts, lidar_xy, spacing = lidar_points(node, frame)
         if pts is not None:
-            lid = lidar_estimate(pts, expected, lidar_xy, shape)
+            lid = lidar_estimate(pts, expected, lidar_xy, shape, spacing)
     est = fuse(expected, cam, lid)
     node.target_estimate = est
     return est

@@ -197,7 +197,7 @@ def detect_ball(node, frame=None, roi=None, exclude=(), quiet=False):
     if roi is not None:
         mask = _crop_mask(mask, roi)
     if exclude:
-        tf = lookup(node, frame, camera_frame)
+        tf = lookup(node, frame, camera_frame, depth_msg.header.stamp)
         if tf is None:
             return None
         mask = _remove_excluded(mask, depth, info, sx, sy, transform_matrix(tf), exclude)
@@ -222,7 +222,7 @@ def detect_ball(node, frame=None, roi=None, exclude=(), quiet=False):
 
         point_cam = _deproject(info, du, dv, z)
         point_cam = _surface_to_center(point_cam, BALL_RADIUS)   # front face -> ball centre
-        point_floor = _to_floor_frame(node, point_cam, camera_frame, frame)
+        point_floor = _to_floor_frame(node, point_cam, camera_frame, frame, depth_msg.header.stamp)
         if point_floor is None:
             return None                          # TF is broken; other blobs won't help
 
@@ -427,18 +427,18 @@ def _surface_to_center(point_cam, radius):
     return (x * s, y * s, z * s)
 
 
-def _to_floor_frame(node, point_cam, camera_frame, frame=None):
-    """Transform a camera-frame point into frame (default FLOOR_FRAME) via TF, with retries."""
+def _to_floor_frame(node, point_cam, camera_frame, frame=None, stamp=None):
+    """Transform a camera-frame point into frame (default FLOOR_FRAME) via TF, with
+    retries. stamp: when the image was taken (see lookup())."""
     frame = FLOOR_FRAME if frame is None else frame
     ps = PointStamped()
     ps.header.frame_id = camera_frame
-    ps.header.stamp = Time().to_msg()      # latest available transform
+    ps.header.stamp = Time().to_msg()
     ps.point.x, ps.point.y, ps.point.z = point_cam
 
     for _ in range(30):
         try:
-            tf = node.tf2_buffer.lookup_transform(
-                frame, camera_frame, Time(), timeout=Duration(seconds=1.0))
+            tf = _lookup_at(node, frame, camera_frame, stamp)
             out = do_transform_point(ps, tf)
             return (out.point.x, out.point.y, out.point.z)
         except Exception as e:               # TF not ready yet -> retry
@@ -448,11 +448,28 @@ def _to_floor_frame(node, point_cam, camera_frame, frame=None):
     return None
 
 
-def lookup(node, frame, camera_frame):
-    """TF frame <- camera_frame, or None (logged)."""
+STAMPED_TF_WAIT = 0.1       # s to wait for the TF at an image's time before using the latest
+
+
+def _lookup_at(node, frame, source, stamp=None):
+    """TF frame <- source at stamp (a builtin_interfaces Time, e.g. an image's
+    header.stamp), or the latest one if stamp is None or that time isn't
+    available. Using the image's time matters while the head moves (tracking):
+    with the latest TF, a frame taken ~0.1 s earlier with the head turning at
+    1-2 rad/s puts the ball tens of cm off. Raises if neither works."""
+    if stamp is not None and (stamp.sec or stamp.nanosec):
+        try:
+            return node.tf2_buffer.lookup_transform(frame, source, Time.from_msg(stamp),
+                                                    timeout=Duration(seconds=STAMPED_TF_WAIT))
+        except Exception:                    # not buffered (yet): fall back to the latest
+            pass
+    return node.tf2_buffer.lookup_transform(frame, source, Time(), timeout=Duration(seconds=1.0))
+
+
+def lookup(node, frame, camera_frame, stamp=None):
+    """TF frame <- camera_frame (at stamp if given, see _lookup_at), or None (logged)."""
     try:
-        return node.tf2_buffer.lookup_transform(frame, camera_frame, Time(),
-                                                timeout=Duration(seconds=1.0))
+        return _lookup_at(node, frame, camera_frame, stamp)
     except Exception as e:                   # tf2 lookup / extrapolation errors
         node.get_logger().error(f'find_ball: no TF {camera_frame}->{frame} ({e})')
         return None

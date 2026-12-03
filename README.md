@@ -155,6 +155,7 @@ Without the robot:
 | Command | What it does |
 |---|---|
 | `cd ~/mini_golf && python3 -m pytest -q -p no:anyio` | Unit tests, after sourcing ROS (`-p no:anyio` is needed on the robot: a user-installed `anyio` package breaks the system pytest; it's harmless elsewhere) |
+| `python3 ~/mini_golf/scripts/sim_run.py [--scenario S] SCRIPT [ARGS]` | Run a robot script against a simulated robot and room (camera, lidar, arm, ball); see [docs/simulator.md](docs/simulator.md) |
 | `ros2 launch ~/mini_golf/launch/plan_only.launch.py [use_rviz:=true]` | Nav2 planner only, on the WVH map |
 | `python3 ~/mini_golf/scripts/plan_path.py SX SY SYAW GX GY GYAW [--obstacle X Y R]` | Plan one path (optionally around fake obstacles) and save a picture to `output/planning/`; `--interactive` to click start, goal and obstacles in RViz |
 | `python3 ~/mini_golf/scripts/run_planning_cases.py` | A set of planning cases with PASS/FAIL checks |
@@ -211,7 +212,7 @@ src/mini_golf/        the code
   game/               course.py (mode, target), shot.py (where to stand), play.py (the full shot),
                       help.py (asking a person: log a message, wait for a key press),
                       shot_model.py (swing speed -> roll distance and direction)
-  devtools/           planning.py (path planning without the robot)
+  devtools/           planning.py (path planning without the robot), sim/ (simulated robot)
   robot_specs.py      measurements of the robot and the club
   paths.py, ros_utils.py   where files are; small ROS helpers
 launch/               ROS launch files
@@ -219,7 +220,7 @@ config/               course.yaml, nav2_params.yaml, rviz/, club.yaml and
                       swing_calibration.yaml (once measured)
 assets/maps/          WVH map, keepout zones, simulator map
 tests/                unit tests
-docs/                 navigation.md, path_planning.md, robot_testing.md (more detail)
+docs/                 navigation.md, path_planning.md, robot_testing.md, simulator.md
 output/               debug images, planning pictures, tracks, calibration data (not in git)
 archive/              early prototypes, kept for reference (not maintained)
 ```
@@ -230,5 +231,6 @@ repo can live anywhere.
 More detail:
 - [docs/navigation.md](docs/navigation.md): how driving works (Nav2, test mode), the Nav2 setup, tuning
 - [docs/path_planning.md](docs/path_planning.md): testing path planning without a robot
+- [docs/simulator.md](docs/simulator.md): running the robot scripts against a simulated robot
 - [docs/robot_testing.md](docs/robot_testing.md): step-by-step checks on the robot
 - [PLAN.md](PLAN.md): the plan for a full autonomous game, and what's done so far

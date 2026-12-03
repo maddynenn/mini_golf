@@ -1,0 +1,81 @@
+# Running scripts without the robot (the simulator)
+
+`scripts/sim_run.py` runs a robot script, unchanged, against a simulated Stretch
+in a simulated room. Use it to check that a script works before robot time:
+every script in the R1 checklist (`PLAN.md`) runs in it.
+
+```bash
+source ~/ament_ws/install/setup.bash        # no launch files needed
+cd ~/mini_golf
+python3 scripts/sim_run.py [--scenario open] [--speed 4] [--ball X Y] [--pin X Y] SCRIPT [ARGS...]
+```
+
+Examples:
+
+```bash
+python3 scripts/sim_run.py run_detection.py --frame base_link --n 5
+python3 scripts/sim_run.py --scenario club run_swing.py --speed 2.0
+python3 scripts/sim_run.py --scenario club run_track.py --swing --speed 2.0
+python3 scripts/sim_run.py --scenario empty measure_club.py --no-save
+python3 scripts/sim_run.py --scenario empty --speed 5 calibrate_swing.py --speeds 1 2 --repeats 2 --no-save
+python3 scripts/sim_run.py --scenario boxes run_target_detection.py --at 3.5 0.0 --move-test
+python3 scripts/sim_run.py --ball 2.0 -0.5 run_track.py
+```
+
+The script's log is printed as usual. At the end the sim prints where the ball,
+the pin and the robot ended up, and what happened (`hit`, `bounce`, `pin_hit`).
+`--speed` runs the whole thing (script and simulation) that many times faster
+than real time. Up to ~5 is fine; much faster and the camera can't render
+frames quickly enough.
+
+**Nothing reaches a real robot.** The sim starts ROS on its own domain
+(`ROS_DOMAIN_ID=87`, localhost only), and the fake node publishes nothing to
+ROS. It's still best not to run it on the robot's computer while the robot is in
+use.
+
+## What is simulated
+
+| Part | How |
+|---|---|
+| Arm, wrist, gripper, head joints | Move at set speeds (or the velocity the goal asks for), within the joint limits, only in position mode. Reported on `/joint_states` with velocities |
+| The driver's goal handling | One goal at a time: a new goal cuts a running blocking `move_to_pose` short, and a goal within 0.2 s of a running one is rejected, as on the robot |
+| Base | `translate_mobile_base` / `rotate_mobile_base` in position mode; `/stretch/cmd_vel` in navigation mode |
+| Head camera | 424 × 240 colour and aligned depth (mm, with noise), 15 fps, mounted on its side as on the robot. Camera pose from the robot's URDF |
+| Lidar | `/scan_filtered` and `/scan`, 720 beams, 17 cm up, facing backwards. Sees the walls, boxes taller than 17 cm, and the pin |
+| TF | `map` = `odom`, `base_link`, head links, camera optical frames, `laser` |
+| Ball | Rolls with a constant deceleration (0.4 m/s²), bounces off walls, boxes and the pin, keeping 60 % of its speed |
+| Club | Its head (from the hand measurements, `club.formula_point`, turned by the wrist yaw) hits the ball if it sweeps through it while the club is low |
+| Pin | A bowling pin's profile. A hard hit nudges it 2 cm |
+| The person | Answers prompts: places the ball at the club head ("place the ball..."), takes it away, slides it along the club face, pushes the pin (1, 2, 3 cm then `q`), rolls the ball when the log says "roll the ball now", answers `y` to y/n questions, otherwise presses Enter |
+
+Scenarios (`src/mini_golf/devtools/sim/scenarios.py`; the robot starts at the
+odom origin, facing +x, stowed):
+
+| Scenario | Room |
+|---|---|
+| `open` | Ball at (1.2, −0.4), pin at (3.5, 0) |
+| `club` | Ball where the club head hits, pin at (3.5, −0.9) |
+| `empty` | No ball (scripts that ask for it to be placed) |
+| `boxes` | `open` plus two round boxes taller than the lidar |
+| `pin_touch` | Ball touching the pin at (1.5, 0) |
+
+## Not simulated yet
+
+Nav2 and AMCL (so not `go_to_goal.py`, `check_localization.py`, `play.py` on
+the real course, or `run_line_up.py` without `--ball`), the robot's own body and
+club in the camera picture, the basket, and anything about how the real
+hardware differs. Those come with the rest of F3 (`PLAN.md`).
+
+## Files
+
+| File | What it is |
+|---|---|
+| `scripts/sim_run.py` | Command line |
+| `src/mini_golf/devtools/sim/runner.py` | Runs a script against the fake; the simulated person (`Answerer`) |
+| `src/mini_golf/devtools/sim/fake_node.py` | `FakeHelloNode`, `FakeTF`, the physics, camera and lidar loops |
+| `src/mini_golf/devtools/sim/world.py` | The room, ball, pin, boxes and base |
+| `src/mini_golf/devtools/sim/sensors.py` | Rendering the camera images and lidar scans |
+| `src/mini_golf/devtools/sim/robot_model.py` | Head, camera and lidar transforms from the URDF; joint speeds |
+| `src/mini_golf/devtools/sim/sim_time.py` | The faster-than-real-time clock |
+| `src/mini_golf/devtools/sim/scenarios.py` | Ready-made rooms |
+| `tests/test_sim.py` | Its own tests, and a few scripts run end to end |

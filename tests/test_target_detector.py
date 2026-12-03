@@ -124,3 +124,12 @@ def test_measure_target_takes_the_median(monkeypatch):
     est = td.measure_target(None, EXPECTED, PIN, 'odom', n=4)
     assert (est.x, est.y) == pytest.approx((2.01, 0.30)) and est.source == 'camera'
     assert est.lidar == pytest.approx((2.02, 0.31))
+
+
+def test_lidar_finds_a_far_pin_only_a_few_beams_wide():
+    # 3.5 m away, 10.6 cm across at lidar height, 0.5 deg beams: only ~3 returns
+    far = (3.5, 0.0)
+    pts = scan_of([('circle', far[0], far[1], 0.053), ('wall', 6.0)])
+    assert 2 <= sum(1 for p in pts if math.hypot(p[0] - far[0], p[1] - far[1]) < 0.1) <= 4
+    est = td.lidar_estimate(pts, far, (0.0, 0.0), PIN, beam_spacing=math.radians(0.5))
+    assert est == pytest.approx(far, abs=0.03)

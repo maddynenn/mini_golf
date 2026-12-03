@@ -223,7 +223,7 @@ Update this table as work progresses.
 |---|---|---|---|---|
 | F1 | Rename hole to target; world-frame helper; pin description in config | Code ready | | Branch `gp-f1-target-rename`. Nothing new to test on the robot; `set_target.py` and `play.py` get exercised in later sessions |
 | F2 | Obstacle world model (map + remembered lidar) | Not started | | |
-| F3 | Offline game simulator | Not started | | Needed by most offline tests |
+| F3 | Offline game simulator | Partial | n/a | Basics done (branch `gp-f3-sim-basics`): `sim_run.py` runs the R1 scripts. Still to do: fake Nav2/AMCL, robot body in the image, `sim_game.py` |
 | F4 | Asking for help (log + key press) | Code ready | | Branch `gp-f4-help`. Test with `run_help.py` |
 | F5 | Game log (per-stroke record) | Not started | | |
 | M1 | Swing speed control | Code ready | | Branch `gp-m1-swing-speed`. Blocks M4 and real shot strength. Test with `run_swing.py --speed S` |
@@ -431,7 +431,55 @@ if you change them.
 - **Why:** robot time is limited. The whole loop (search, approach, swing,
   track, judge, plan, help) must be testable without the robot, including in
   CI-style pytest runs.
-- **Build:** `src/mini_golf/devtools/sim/`.
+- **F3 basics: built** (`docs/simulator.md` has the usage). It covers:
+  - `scripts/sim_run.py [--scenario S] [--speed N] SCRIPT [ARGS]` runs any
+    robot script, unchanged, against a simulated robot.
+    - `devtools/sim/fake_node.py`: `FakeHelloNode` is a real rclpy Node with
+      in-memory subscriptions, publishers and timers. Joints move at set
+      speeds, only in position mode, and goals copy the driver's
+      one-goal-at-a-time rules. It provides base moves, `/joint_states`, and
+      `FakeTF`.
+    - `sensors.py`: the head camera (raw sideways 424 × 240 colour and depth,
+      pose from URDF transforms) and the lidar.
+    - `world.py`: the room, round boxes, a bowling-pin profile, the ball
+      (rolling, bouncing, nudging the pin), and the club hitting the ball.
+    - `runner.py`: an isolated ROS domain, `HelloNode` patched, and a
+      simulated person that answers prompts.
+    - `sim_time.py`: faster than real time.
+    - `scenarios.py`: `open`, `club`, `empty`, `boxes`, `pin_touch`.
+  - **Every R1 script ran in it:**
+    - `run_detection` found the rendered ball within 4 mm;
+    - `run_look_at` put it 0.5° from the image centre;
+    - `run_tuck`, `run_help`, `run_swing --speed` (hit; speed measured);
+    - `run_target_detection` gave camera+lidar within 5 mm;
+    - `--move-test` saw the 1/2/3 cm pushes;
+    - `run_track` (by hand, and `--swing`) stopped within 1 cm of the true
+      rest;
+    - `measure_club` gave a fit slope of −1.005;
+    - `calibrate_swing`: three shots tracked to where they stopped, and the
+      fit recovered the sim's physics (K 0.461 against 0.465, deceleration
+      0.43 against 0.40).
+  - **A bug the sim found in P3:** the lidar pin check rejected a pin a few
+    beams wide (a far pin), because the cluster gap and width checks didn't
+    allow for beam spacing. Fixed in `target_detector.lidar_estimate`, which
+    now takes the scan's angle increment and expects ~88 % of the widest
+    diameter at lidar height.
+  - **A bug the sim found in P2/P4:** detection used the *latest* TF, not the
+    TF when the image was taken.
+    - While the head turns to follow the ball (1–2 rad/s, ~0.1 s camera
+      delay), that put the ball tens of cm off.
+    - The tracker then lost a 1.8 m shot and predicted it 6 m away.
+    - Fixed: `ball_detector` (and the pin detector) look up TF at the image's or
+      scan's timestamp (`_lookup_at`), falling back to the latest.
+    - The fake TF keeps a 3 s history so the sim reproduces this.
+  - Tests: `tests/test_sim.py` (physics, camera against the detector, lidar,
+    and three scripts end to end).
+- **Still to build (F3 full)**, needed from R2:
+  - fake Nav2 (`NavigateToPose`) and AMCL;
+  - the robot's own body and club in the camera picture;
+  - `sim_game.py` with game scenarios (below).
+- **Original plan for the full simulator**, in `src/mini_golf/devtools/sim/`
+  (the basics above already cover the fake HelloNode, world and sensors):
   - `fake_robot.py`: a fake `HelloNode` with the same methods the code uses
     (`move_to_pose` including base moves and head, `get_robot_floor_pose_xya`,
     `get_tf`, mode switches, `home_the_robot`, `stow_the_robot`, the
@@ -1277,6 +1325,9 @@ Note strokes per game and every help request, with its cause.
   a separate trajectory client; M2's follow-through raises the club before
   turning the wrist; P2's pin exclusion works on 3D points rather than
   projecting a cylinder into the image.
+- 2026-12-03: F3 basics: `sim_run.py` runs the R1 scripts against a simulated
+  robot. It found two bugs, both fixed: the lidar pin check ignored beam
+  spacing, and detection used the latest TF instead of the image's.
 - 2026-12-03: F4, M3, P3, P4, M4 implemented and merged into `golf-planning`
   ("Code ready"). Findings and changes:
   - the driver runs one trajectory goal at a time, so tracking runs between the
