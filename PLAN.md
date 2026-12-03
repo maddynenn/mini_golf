@@ -230,7 +230,7 @@ Update this table as work progresses.
 | M2 | Safe club lowering, tuck, "is tucked" guard | Code ready | | Branch `gp-m2-safe-swing`. Fixes the club landing on the ball. Test with `run_swing.py [--stop-before-downswing]`, `run_tuck.py` |
 | M3 | Club head position vs arm extension (+ measuring script) | Not started | | |
 | M4 | Swing calibration: speed to roll distance, direction scatter | Not started | | Needs M1, P2 |
-| P1 | Head control: look at a point, follow without blocking | Not started | | |
+| P1 | Head control: look at a point, follow without blocking | Code ready | | Branch `gp-p1-head-control`. Checked against URDF kinematics. Test with `run_look_at.py` |
 | P2 | Ball detection rework (3D points, near the pin, fast mode) | Not started | | |
 | P3 | Pin detection and fusion with the set position | Not started | | |
 | P4 | Ball tracking after the swing | Not started | | Needs P1, P2 |
@@ -652,22 +652,38 @@ if you change them.
 
 #### P1. Head control
 
-- **Build:** `perception/head.py`.
-  - `look_at(node, point, frame, blocking=True)`: compute head pan and tilt to
-    point the camera at a 3D point. Use TF from `link_head_pan` /
-    `link_head_tilt` to the point, or the URDF offsets. Clamp to the joint
-    limits (pan -3.9 to 1.5, tilt about -1.5 to 0.5).
-  - `follow(node, point, frame)`: a non-blocking update for tracking. Send
-    `move_to_pose(..., blocking=False)`, or a trajectory goal with a speed (M1's
-    helper), at most about 10 Hz. Skip tiny changes to avoid jitter.
-  - `pixel_to_head_correction(u, v)`: a small proportional correction to keep a
-    pixel centred, for when TF lags.
-- **Offline test:** unit tests for the pan/tilt maths against known geometry;
-  F3 checks that the fake camera then sees the point in the image centre.
-- **Robot test (R1):** `scripts/run_look_at.py X Y [--frame base_link]`. Place
-  the ball, give its position, and check the saved debug image has the ball near
-  the centre. Then `run_look_at.py --follow` with a person slowly rolling the
-  ball: the head should keep it in view.
+- **Built:** `perception/head.py`.
+  - `look_at(node, point, frame, blocking=True, velocity=None)`.
+    - Pan is the horizontal angle from the pan axis (TF `link_head_pan`) to the
+      point in `base_link`. Tilt is the angle from horizontal at the tilt axis
+      (TF `link_head_tilt`).
+    - The pure part is `pan_tilt_for(point, pan_axis, tilt_axis)`.
+    - It clamps to the URDF limits: pan -3.9..1.5, tilt -1.53..0.79. A pan
+      past 1.5 to the left wraps round the right side if that is in range.
+    - **Checked against forward kinematics on the robot's URDF**
+      (`stretch_description`, expanded with xacro): the optical axis ends up
+      within 0.7° of the point for points ahead, to the sides, behind, and at the
+      ball's impact spot. The camera sits a few cm off the tilt axis, which is
+      ignored.
+  - `follow(node, point, frame)`: non-blocking, at most every 0.1 s, skips
+    changes under 0.02 rad.
+  - `pixel_correction(u, v, k)` gives the `(d_pan, d_tilt)` to centre a raw-image
+    pixel. The camera is mounted sideways: raw +u is world "down", raw -v is
+    world "right". The URDF agrees (`CAMERA_ROTATED_CCW`).
+  - `angle_off_axis(node, point, frame)`: how far a point is from the camera's
+    centre line, used by the robot test.
+- **Offline test** (done, `tests/test_head.py`): pan/tilt signs and wrapping,
+  clamping, the pixel correction for the sideways camera, follow rate limiting.
+  F3 can add a check that the fake camera sees the point in the image centre.
+- **Robot test (R1):**
+  1. Place the ball and run `scripts/run_look_at.py X Y [--frame base_link]` for
+     its position (try ahead, to the right where the club hits at about
+     `0.0 -0.95`, and behind on the right).
+     - It saves `output/look_at/look_at.png` with a cross at the centre and logs
+       how far the detected ball is from the centre line.
+     - **Pass:** under about 3°.
+  2. Then `run_look_at.py --follow` while a person slowly rolls the ball: the
+     head should keep it in view.
 
 #### P2. Ball detection rework
 

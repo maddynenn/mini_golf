@@ -133,6 +133,7 @@ All of these need T1 running. The ones that look for the ball also need T2.
 |---|---|
 | `python3 ~/mini_golf/scripts/run_startup.py` | Only the startup routine (home, stow, claw, arm up, club inside) |
 | `python3 ~/mini_golf/scripts/run_detection.py` | Tilt the head down, save what the camera sees to `output/debug/`, print the ball position 5 times |
+| `python3 ~/mini_golf/scripts/run_look_at.py X Y [Z] [--frame F]` / `--follow` | Point the head camera at a point (default `base_link`), save a picture with the centre marked; or keep the head on the ball |
 | `python3 ~/mini_golf/scripts/run_scan.py` | Look around (and turn the base) until the ball is found |
 | `python3 ~/mini_golf/scripts/run_line_up.py` | Find the ball and line up beside it; **no swing**. Add `--ball X Y` to skip finding it |
 | `python3 ~/mini_golf/scripts/run_swing.py [--speed S] [--stop-before-downswing]` | Only the swing, with the robot already next to the ball. `--speed` sets the downswing's wrist speed (rad/s, how hard it hits) and the measured speed is logged. `--stop-before-downswing` lowers the club, waits for Enter, then tucks without hitting |
@@ -191,7 +192,7 @@ Without the robot:
 ```
 scripts/              everything you run by hand
 src/mini_golf/        the code
-  perception/         finding the ball (ball_detector.py, ball_search.py)
+  perception/         finding the ball (ball_detector.py, ball_search.py), pointing the head (head.py)
   navigation/         driving: Nav2 goals (goal.py, final_approach.py), never with the club
                       out (drive_guard.py), test-mode driving
                       (odom_drive.py), small direct base moves (base.py), telling Nav2

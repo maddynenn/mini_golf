@@ -226,6 +226,26 @@ camera saw) and `output/debug/debug_mask.png`: the ball should be a white blob. 
 it isn't found, see the thresholds at the top of
 `src/mini_golf/perception/ball_detector.py`.
 
+### 2a. Pointing the head
+
+Put the ball on the floor and give its position in `base_link` (x forward, y
+left, from the middle of the base; measure with a tape):
+
+```bash
+python3 ~/mini_golf/scripts/run_look_at.py 1.0 -0.5
+```
+
+The head turns to the point and logs `Head: pan ..., tilt ...`. It then saves
+`output/look_at/look_at.png` (upright, with a red cross at the centre) and logs
+`Ball at (...) in base_link, N deg from the image centre`; under ~3° is good.
+Try a point ahead, one to the right where the club hits (`0.0 -0.95`) and one
+behind on the right (`-1.0 -0.5`). Then roll the ball slowly by hand while the
+head follows it:
+
+```bash
+python3 ~/mini_golf/scripts/run_look_at.py --follow --seconds 30
+```
+
 ### 3. Searching for the ball
 
 Put the ball somewhere around the robot (not straight ahead).
