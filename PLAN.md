@@ -242,7 +242,7 @@ Update this table as work progresses.
 | N4 | Precise camera-based approach | Not started | | Needs M3, P1, P2 |
 | N5 | Pre-swing check | Not started | | |
 | N6 | Localization re-check between strokes | Not started | | |
-| G1 | Ball roll model (simulate a shot on the grid) | Not started | | |
+| G1 | Ball roll model (simulate a shot on the grid) | Code ready | | Branch `gp-g1-ball-model`. Tune `restitution` and check `decel` against R3 logs |
 | G2 | Playability, standing spot and swing arc checks, distance-to-pin field | Not started | | Needs F2 |
 | G3 | Shot selection (sampling and scoring) | Not started | | Needs G1, G2, M4 data |
 | G4 | One stroke end to end (`run_stroke.py`) | Not started | | |
@@ -1117,19 +1117,34 @@ if you change them.
 
 #### G1. Ball roll model
 
-- **Build:** `game/ball_model.py`, pure logic with numpy.
-  - `simulate(world, start, velocity, params)` returns a `Path` (points, rest
-    position, `hit_target`, closest distance to the pin, contacts).
-  - The ball decelerates at constant rolling deceleration (M4).
-  - It bounces off obstacles: reflect about the surface normal, taken from the
-    distance-transform gradient, keeping a fraction `e` of the speed (tune).
-  - It checks for contact with the pin disc.
-  - Step size about 1 cm of travel; stop under 1 cm/s.
-  - Fast enough for G3: about 1 ms per simulated shot. Vectorise over many shots
-    if needed.
-- **Offline test:** unit tests for a straight roll (distance = v²/2a), a bounce
-  off a wall (angle in = angle out), hitting the pin, and stopping against a
-  wall.
+- **Built:** `game/ball_model.py`, pure logic.
+  - `simulate(grid, start, velocity, target=, target_radius=, params=)` rolls
+    a ball on a `world.obstacles.ObstacleGrid`. It returns `BallPath(points,
+    rest, hit_target, closest, contacts, time)`.
+  - Constant rolling deceleration: `Params.decel`;
+    `params_from_model(shot_model.MODEL)` takes it from the M4 calibration.
+  - Bounces off obstacles: the velocity is reflected about the grid's normal
+    (`ObstacleGrid.normal`, the distance-field gradient), keeping
+    `Params.restitution` of the speed (0.6, **to tune**).
+  - The target is checked exactly as a disc along each step, so the pin's own
+    cells should be removed with `grid.ignore_disc`. The ball stops where it
+    first touches it.
+  - Adaptive steps: 1–10 cm, small only near obstacles or the target. It stops
+    under 1 cm/s, after 20 bounces, or after 60 s.
+  - `launch_velocity(speed, direction)`.
+  - **Speed:** about 0.13 ms per 2 m/s shot (plan target 1 ms), so G3 can run
+    tens of thousands of rollouts per stroke without vectorising.
+- **Offline test** (done, `tests/test_ball_model.py`):
+  - a straight roll (v²/2a, time v/a); no grid;
+  - a bounce off a wall at 45° in and out, losing speed;
+  - hitting the pin (contact point); a miss reports how close; too slow to
+    reach;
+  - never ending inside a wall, from 24 directions; starting inside an
+    obstacle;
+  - a bank shot round a wall to a hidden target, found near the mirror-image
+    aim;
+  - agrees within 6 cm with the simulator's independently written physics;
+  - speed.
 - **Robot test:** compare with logged real shots (F5) from R3, then tune `e` and
   the deceleration.
 
@@ -1347,6 +1362,9 @@ Note strokes per game and every help request, with its cause.
   a separate trajectory client; M2's follow-through raises the club before
   turning the wrist; P2's pin exclusion works on 3D points rather than
   projecting a cylinder into the image.
+- 2026-12-03: F2 (obstacle map, `run_obstacle_map.py`), F5 (game log,
+  `show_game.py`, used by `run_track.py` and `calibrate_swing.py`) and G1 (ball
+  roll model, 0.13 ms per shot) implemented and merged into `golf-planning`.
 - 2026-12-03: F3 basics: `sim_run.py` runs the R1 scripts against a simulated
   robot. It found two bugs, both fixed: the lidar pin check ignored beam
   spacing, and detection used the latest TF instead of the image's.

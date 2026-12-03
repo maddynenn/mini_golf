@@ -214,7 +214,8 @@ src/mini_golf/        the code
   game/               course.py (mode, target), shot.py (where to stand), play.py (the full shot),
                       help.py (asking a person: log a message, wait for a key press),
                       shot_model.py (swing speed -> roll distance and direction),
-                      record.py (the game log)
+                      record.py (the game log), ball_model.py (where a hit ball rolls
+                      and bounces)
   devtools/           planning.py (path planning without the robot), sim/ (simulated robot)
   world/              obstacles.py (the obstacle map: map walls + what the lidar has seen)
   robot_specs.py      measurements of the robot and the club
