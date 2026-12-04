@@ -258,7 +258,8 @@ python3 ~/mini_golf/scripts/run_look_at.py 1.0 -0.5
 The head turns to the point and logs `Head: pan ..., tilt ...`. It then saves
 `output/look_at/look_at.png` (upright, with a red cross at the centre) and logs
 `Ball at (...) in base_link, N deg from the image centre`; under ~3° is good.
-Try a point ahead, one to the right where the club hits (`0.0 -0.95`) and one
+Try a point ahead, one on the right 20 cm in front of where the club hits (`0.2 -0.75`;
+the robot hides the impact spot itself from the camera) and one
 behind on the right (`-1.0 -0.5`). Then roll the ball slowly by hand while the
 head follows it:
 
@@ -337,11 +338,11 @@ Then with detection (the robot stows and searches first):
 python3 ~/mini_golf/scripts/run_line_up.py
 ```
 
-Expect `Lined up: robot at (...), 0.95 m from the ball, heading -N deg off pointing
-at the target`. The robot faces along the ball-to-target line but stands 0.95 m to the
+Expect `Lined up: robot at (...), 0.75 m from the ball, heading -N deg off pointing
+at the target`. The robot faces along the ball-to-target line but stands 0.75 m to the
 side of it, so the target is N degrees to its right. That's correct, not an error:
-N is about 33 with the target 1.5 m from the ball, 18 at 3 m and 9 at 6 m. Check on the floor that the robot faces the target with the ball
-~0.95 m off its right side, where the club head passes, and that it didn't touch
+N is about 27 with the target 1.5 m from the ball, 14 at 3 m and 7 at 6 m. Check on the floor that the robot faces the target with the ball
+~0.75 m off its right side, where the club head passes, and that it didn't touch
 the ball on the way.
 
 ### 5. Swing

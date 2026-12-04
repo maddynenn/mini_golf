@@ -53,14 +53,21 @@ class Answerer:
         the arm's now), in the world: where a person puts the ball for the club."""
         from mini_golf.manipulation import club
         e = self.node.joints['wrist_extension'] if extension is None else extension
-        hx, hy = club.formula_point(e)
+        hx, hy = club.club_head_at_impact(e)       # the measured club (config/club.yaml), if any
         x, y, a = self.world.snapshot()['base']
         return (x + math.cos(a) * hx - math.sin(a) * hy, y + math.sin(a) * hx + math.cos(a) * hy)
+
+    def place_ahead(self, hx, hy, ahead):
+        """Put the ball ahead m in front (+x of the robot) of (hx, hy), with the
+        person's placing noise."""
+        a = self.world.snapshot()['base'][2]
+        rng, n = self.node._rng, self.place_noise
+        self.world.place_ball(hx + ahead * math.cos(a) + rng.normal(0, n),
+                              hy + ahead * math.sin(a) + rng.normal(0, n))
 
     def __call__(self, prompt_text=''):
         q = self.node.get_logger().last_warn
         w = self.world
-        rng = self.node._rng
         answer = ''
         repeats = sum(1 for old, _ in self.answers[-MAX_REPEATS:] if old == q)
         if repeats >= MAX_REPEATS and 'type s' in q:
@@ -71,6 +78,11 @@ class Answerer:
                 w.push_pin(d, 0.0)
             else:
                 answer = 'q'
+        elif 'slide the ball straight back' in q:
+            x, y, a = w.snapshot()['base']                       # calibrate_swing.py --ahead
+            bx, by = w.snapshot()['ball'][:2]
+            d = _cm_in(q, 'back') or 0.0
+            w.place_ball(bx - d * math.cos(a), by - d * math.sin(a))
         elif 'Slide the ball' in q:
             x, y, a = w.snapshot()['base']
             bx, by = w.snapshot()['ball'][:2]
@@ -82,10 +94,10 @@ class Answerer:
         elif 'where the club head hits' in q or 'Ball not seen' in q:
             from mini_golf.manipulation import swing
             hx, hy = self.impact_point(swing.ARM_EXTENSION)      # the swing's extension
-            w.place_ball(hx + rng.normal(0, self.place_noise), hy + rng.normal(0, self.place_noise))
+            self.place_ahead(hx, hy, _cm_in(q, 'in front') or 0.0)
         elif 'place the ball' in q.lower():
             hx, hy = self.impact_point()                         # the arm's extension now
-            w.place_ball(hx + rng.normal(0, self.place_noise), hy + rng.normal(0, self.place_noise))
+            self.place_ahead(hx, hy, _cm_in(q, 'in front') or 0.0)
         elif 'type' in q and ' y / n' in q:
             answer = 'y'
         self.answers.append((q, answer))
@@ -100,6 +112,13 @@ class Answerer:
                 vx, vy = self.world.hand_roll
                 self.world.roll_ball(vx * math.cos(a) - vy * math.sin(a), vx * math.sin(a) + vy * math.cos(a))
             threading.Thread(target=roll, daemon=True).start()
+
+
+def _cm_in(text, words):
+    """The distance (m) in a prompt like '20 cm in front' or 'back 20 cm', or None."""
+    m = (re.search(r'(\d+(?:\.\d+)?) cm ' + words, text)
+         or re.search(words + r' (\d+(?:\.\d+)?) cm', text))
+    return float(m.group(1)) / 100.0 if m else None
 
 
 def run(script, args, world, speed=1.0, answerer=Answerer):

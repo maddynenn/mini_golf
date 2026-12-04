@@ -39,8 +39,8 @@ MIN_VISIBLE_HEIGHT = 0.20   # m, the white points must reach at least this high.
 MAX_BASE_HEIGHT = 0.08      # m, ...and start at most this high (it stands on the floor)
 HEIGHT_MARGIN = 0.08        # m, points up to the target's height + this count
 CELL = 0.02                 # m, grid for finding the densest spot
-LIDAR_HEIGHT_FRACTION = 0.88  # the pin's width at the lidar's height (17 cm) / its widest
-                              # (a bowling pin: ~10.7 of 12.1 cm)
+LIDAR_HEIGHT_FRACTION = 0.917  # the pin's width at the lidar's height (17 cm) / its widest
+                               # (measured in R1: 11.1 of 12.1 cm)
 LIDAR_GAP = 0.03            # m (+ 1.5 beam spacings at that range): further apart starts a new cluster
 WIDTH_TOLERANCE = 0.05      # m, cluster width may be off the expected by this much
 MIN_LIDAR_POINTS = 3

@@ -2,9 +2,11 @@
 
 The robot starts at the odom origin facing +x, stowed. Positions are odom (m).
 """
-from mini_golf.devtools.sim.world import World
+from mini_golf.devtools.sim.world import BALL_RADIUS, PIN_RADIUS_AT_BALL, World
+from mini_golf.manipulation import swing
 
-CLUB_HEAD = (-0.015, -0.954)       # where the club head hits at the start pose (hand measurements)
+CLUB_HEAD = swing.CLUB_HEAD_AT_IMPACT   # where the club head hits at the start pose (config/club.yaml)
+TOUCH = PIN_RADIUS_AT_BALL + BALL_RADIUS + 0.002   # ball centre to pin axis when touching (m)
 
 SCENARIOS = {
     # Open floor: the ball ahead to the right, the pin further on.
@@ -16,7 +18,7 @@ SCENARIOS = {
     # Round boxes taller than the lidar, one near the pin.
     'boxes': dict(ball=(1.2, -0.4), pin=(3.5, 0.0), boxes=[(2.0, 0.6, 0.2, 0.4), (3.2, -0.8, 0.25, 0.5)]),
     # The ball touching the pin.
-    'pin_touch': dict(ball=(1.5, -0.057), pin=(1.5, 0.0)),
+    'pin_touch': dict(ball=(1.5, -TOUCH), pin=(1.5, 0.0)),
 }
 
 

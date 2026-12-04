@@ -112,8 +112,8 @@ What happens, in order:
 2. **Find the ball**: the head sweeps through 3 tilts at each pan angle. If it finds
    nothing, the base turns 90° and it sweeps again. Pictures of what it saw are
    saved to `output/debug/debug_color.png` and `debug_mask.png`.
-3. **Line up**: drives so it faces the target with the ball about 0.95 m off its
-   **right** side, where the club head passes. It goes around the ball on the way.
+3. **Line up**: drives so it faces the target with the ball about 0.75 m off its
+   **right** side, where the club head passes (measured: `config/club.yaml`). It goes around the ball on the way.
 4. **Swing**: arm out, club turned to the backswing side while still high, lowered
    until the gripper tip is 43 cm above the floor (so it never comes down on the ball), through the ball,
    then raised and tucked again.

@@ -44,7 +44,7 @@ use.
 | Lidar | `/scan_filtered` and `/scan`, 720 beams, 17 cm up, facing backwards. Sees the walls, boxes taller than 17 cm, and the pin |
 | TF | `map` = `odom`, `base_link`, head links, camera optical frames, `laser` |
 | Ball | Rolls with a constant deceleration (0.4 m/s²), bounces off walls, boxes and the pin, keeping 60 % of its speed |
-| Club | Its head (from the hand measurements, `club.formula_point`, turned by the wrist yaw) hits the ball if it sweeps through it while the club is low |
+| Club | Its head (the measured club in `config/club.yaml`, `club.club_head_at_impact`, or the hand measurements without it; turned about the wrist by the wrist yaw) hits the ball if it sweeps through it while the club is low. The robot's body doesn't hide the impact spot in the sim, unlike on the robot |
 | Pin | A bowling pin's profile. A hard hit nudges it 2 cm |
 | The person | Answers prompts: places the ball at the club head ("place the ball..."), takes it away, slides it along the club face, pushes the pin (1, 2, 3 cm then `q`), rolls the ball when the log says "roll the ball now", answers `y` to y/n questions, otherwise presses Enter |
 

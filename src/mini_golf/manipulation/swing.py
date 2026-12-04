@@ -36,13 +36,14 @@ from mini_golf.robot_specs import GRIPPER_TIP_ABOVE_LIFT, SWING_TIP_HEIGHT
 
 # --- Tunables ---
 ARM_EXTENSION = 0.2         # m, wrist_extension
-# Lift so the gripper tip is SWING_TIP_HEIGHT (robot_specs, now 41 cm) above the floor, measured on
-# the robot: = 0.41 + 0.06 = 0.47 m. (It was 0.330, tip at 27 cm: the club hit the floor.)
-# With the 16 in club that leaves ~0.4 cm under the club head (just clears, as measured).
+# Lift so the gripper tip is SWING_TIP_HEIGHT (robot_specs, 43 cm, measured with a tape in R1)
+# above the floor: = 0.43 + 0.06 = 0.49 m. (It was 0.330, tip at 27 cm: the club hit the floor.)
+# With the 16 in club that leaves ~2 cm under the club head (measured on the carpet in R1).
 LIFT_HEIGHT = SWING_TIP_HEIGHT - GRIPPER_TIP_ABOVE_LIFT
 # LIFT_HEIGHT is below arm.MIN_LIFT (the basket limit for a tucked-in arm), so the
 # swing allows down to this. It's only used after the arm is extended and the club
-# is turned out, away from the robot. TODO: check on the robot that nothing touches.
+# is turned out, away from the robot. Checked in R1: the club clears the ball, base,
+# basket and floor.
 SWING_MIN_LIFT = LIFT_HEIGHT
 
 # Where the club head is at impact (wrist yaw 0, club straight out), in base_link, at

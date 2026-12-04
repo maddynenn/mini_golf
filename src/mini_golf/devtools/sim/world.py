@@ -21,9 +21,10 @@ CLUB_HIT_GAIN = 1.0         # ball speed / club head speed at the hit
 # A standard bowling pin's radius (m) against height (m), roughly from its
 # published dimensions: 5.2 cm across at the base, 12.1 cm at its widest
 # (11.4 cm up), a 4.6 cm neck (25 cm up), 38.1 cm tall.
-PIN_PROFILE = [(0.0, 0.026), (0.02, 0.033), (0.05, 0.045), (0.08, 0.055), (0.114, 0.0605),
-               (0.15, 0.057), (0.19, 0.047), (0.254, 0.023), (0.29, 0.025), (0.32, 0.031),
-               (0.35, 0.029), (0.381, 0.012)]
+# (height, radius) m. Measured in R1: 8.6 cm wide at ball height, 11.1 cm at 17 cm.
+PIN_PROFILE = [(0.0, 0.026), (0.021, 0.043), (0.05, 0.050), (0.08, 0.056), (0.114, 0.0605),
+               (0.15, 0.0585), (0.17, 0.0555), (0.19, 0.050), (0.254, 0.023), (0.29, 0.025),
+               (0.32, 0.031), (0.35, 0.029), (0.381, 0.012)]
 
 
 def pin_radius(z):
@@ -34,7 +35,7 @@ def pin_radius(z):
     return PIN_PROFILE[-1][1]
 
 
-PIN_RADIUS_AT_BALL = pin_radius(BALL_RADIUS)   # where the ball touches it (~3.3 cm)
+PIN_RADIUS_AT_BALL = pin_radius(BALL_RADIUS)   # where the ball touches it (~4.3 cm)
 
 
 class World:

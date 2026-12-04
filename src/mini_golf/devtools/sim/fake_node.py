@@ -15,8 +15,9 @@ Like the real driver:
 - move_to_pose goals may be a position or (position, velocity[, acceleration]);
   translate_mobile_base / rotate_mobile_base are relative base moves.
 
-The club in the gripper hits the ball when its head (club.formula_point, turned
-by the wrist yaw) sweeps through the ball's position while low enough.
+The club in the gripper hits the ball when its head (club.club_head_at_impact:
+config/club.yaml if measured, else the hand formula; turned about the wrist by the
+wrist yaw) sweeps through the ball's position while low enough.
 """
 import collections
 import math
@@ -32,7 +33,7 @@ from sensor_msgs.msg import CameraInfo, LaserScan
 from mini_golf.devtools.sim import robot_model as rm
 from mini_golf.devtools.sim import sensors
 from mini_golf.manipulation import club
-from mini_golf.robot_specs import CLUB_DROP, CLUB_REACH, GRIPPER_TIP_ABOVE_LIFT
+from mini_golf.robot_specs import ARM_END_OUT_AT_NO_EXTENSION, CLUB_DROP, GRIPPER_TIP_ABOVE_LIFT
 
 PHYSICS_RATE = 100.0        # Hz
 CAMERA_FPS = 15.0
@@ -315,11 +316,12 @@ class FakeHelloNode(Node):
         with self.lock:
             e, yaw, lift = self.joints['wrist_extension'], self.joints['joint_wrist_yaw'], self.joints['joint_lift']
             yaw_rate = self.velocity['joint_wrist_yaw']
-        hx, hy = club.formula_point(e)            # at yaw 0; the wrist is CLUB_REACH inside it
-        wx, wy = hx, hy + CLUB_REACH
-        bx = wx + CLUB_REACH * math.sin(yaw)
-        by = wy - CLUB_REACH * math.cos(yaw)
-        vx, vy = CLUB_REACH * yaw_rate * math.cos(yaw), CLUB_REACH * yaw_rate * math.sin(yaw)
+        hx, hy = club.club_head_at_impact(e)      # at yaw 0 (the measured club, if there is one)
+        wx, wy = hx, -(ARM_END_OUT_AT_NO_EXTENSION + e)   # the wrist yaw axis
+        reach = wy - hy                            # wrist to club head
+        bx = wx + reach * math.sin(yaw)
+        by = wy - reach * math.cos(yaw)
+        vx, vy = reach * yaw_rate * math.cos(yaw), reach * yaw_rate * math.sin(yaw)
         x, y, a = self.world.snapshot()['base']
         c, s = math.cos(a), math.sin(a)
         head = (x + c * bx - s * by, y + s * bx + c * by)

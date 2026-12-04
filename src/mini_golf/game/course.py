@@ -29,7 +29,7 @@ TargetShape = namedtuple('TargetShape', 'name height max_diameter base_diameter 
 
 # A standard bowling pin, used if course.yaml has no target_shape block.
 DEFAULT_TARGET_SHAPE = TargetShape(name='bowling_pin', height=0.381, max_diameter=0.121,
-                                   base_diameter=0.052, diameter_at_ball_height=0.07,
+                                   base_diameter=0.052, diameter_at_ball_height=0.086,
                                    colour='white')
 
 
