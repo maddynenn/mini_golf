@@ -31,6 +31,20 @@ CALIBRATION_DIR = os.path.join(OUTPUT_DIR, 'calibration')  # swing calibration d
 GAMES_DIR = os.path.join(OUTPUT_DIR, 'games')            # game logs (game/record.py)
 
 
+def resolve(path, output=False):
+    """A path typed on a script's command line. Relative paths are tried from the
+    current folder first, then from the repo root, so output/games/... works from
+    any folder. output=True: a file to write; it goes under the repo root unless
+    its folder exists from the current one."""
+    path = os.path.expanduser(path)
+    if os.path.isabs(path):
+        return path
+    here = os.path.dirname(path) if output else path
+    if os.path.exists(here or '.'):
+        return path
+    return os.path.join(REPO_ROOT, path)
+
+
 def rewrite_params(params_file, edit, prefix):
     """Copy of a Nav2 params file with edit(params) applied, written to a temp file.
 

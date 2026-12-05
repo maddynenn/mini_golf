@@ -218,6 +218,7 @@ if __name__ == '__main__':
     p.add_argument('--no-save', action='store_true', help="don't write config/swing_calibration.yaml")
     a = p.parse_args()
     if a.fit_only:
+        a.fit_only = [paths.resolve(x) for x in a.fit_only]
         raise SystemExit(0 if report_and_save(PrintLog, a.fit_only, not a.no_save,
                                               skip=set(a.skip)) else 1)
     from mini_golf.ros_utils import run_node

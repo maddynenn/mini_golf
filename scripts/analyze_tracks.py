@@ -37,6 +37,9 @@ def main(argv=None):
                    help='leave out tracks whose name contains this (e.g. "stroke 8")')
     p.add_argument('--plot', metavar='PNG', help='save a scatter of the jumps against head speed x range')
     a = p.parse_args(argv)
+    a.paths = [paths.resolve(x) for x in a.paths]       # output/... works from any folder
+    if a.plot:
+        a.plot = paths.resolve(a.plot, output=True)
     tracks = [t for t in ta.load(a.paths) if not any(s in t.source for s in a.skip)]
     if not tracks:
         print('No tracks found in', ', '.join(a.paths))

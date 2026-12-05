@@ -121,7 +121,7 @@ def main():
     p = argparse.ArgumentParser(description='Summarise and draw a game log.')
     p.add_argument('folder', nargs='?', help='a folder in output/games/ (default: the newest)')
     a = p.parse_args()
-    folder = a.folder or newest()
+    folder = paths.resolve(a.folder) if a.folder else newest()
     if folder is None or not os.path.exists(os.path.join(folder, record.GAME_FILE)):
         sys.exit(f'No game log found ({folder or paths.GAMES_DIR})')
     game = record.load(folder)
