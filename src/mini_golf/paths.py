@@ -15,6 +15,8 @@ CONFIG_DIR = os.path.join(REPO_ROOT, 'config')
 NAV2_PARAMS = os.path.join(CONFIG_DIR, 'nav2_params.yaml')
 PLAN_ONLY_RVIZ = os.path.join(CONFIG_DIR, 'rviz', 'plan_only.rviz')
 COURSE_FILE = os.path.join(CONFIG_DIR, 'course.yaml')
+CLUB_FILE = os.path.join(CONFIG_DIR, 'club.yaml')              # written by scripts/measure_club.py
+SWING_CALIBRATION_FILE = os.path.join(CONFIG_DIR, 'swing_calibration.yaml')  # scripts/calibrate_swing.py
 
 MAPS_DIR = os.path.join(REPO_ROOT, 'assets', 'maps')
 WVH_MAP = os.path.join(MAPS_DIR, 'WVH_edit.yaml')
@@ -25,6 +27,8 @@ SIM_MAP = os.path.join(MAPS_DIR, 'sim_open_world_table.yaml')
 OUTPUT_DIR = os.path.join(REPO_ROOT, 'output')
 DEBUG_DIR = os.path.join(OUTPUT_DIR, 'debug')          # camera debug images
 PLANNING_DIR = os.path.join(OUTPUT_DIR, 'planning')    # path-planning pictures
+CALIBRATION_DIR = os.path.join(OUTPUT_DIR, 'calibration')  # swing calibration data
+GAMES_DIR = os.path.join(OUTPUT_DIR, 'games')            # game logs (game/record.py)
 
 
 def rewrite_params(params_file, edit, prefix):

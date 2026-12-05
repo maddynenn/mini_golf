@@ -18,7 +18,7 @@ logs how far from the goal it ended up. Turn it back on there once it's fixed.
 
 The full shot (`scripts/play.py`) uses this on the real course
 (`use_map: true` in `config/course.yaml`) to drive to the spot beside the ball,
-facing the hole (see `src/mini_golf/game/shot.py`). On the way, the ball is
+facing the target (see `src/mini_golf/game/shot.py`). On the way, the ball is
 marked on Nav2's costmaps so the robot drives around it (see
 [The golf ball](#the-golf-ball)). Before playing, `play.py` checks the robot is
 localized (see [Localization check](#localization-check)).
@@ -45,7 +45,11 @@ To find a goal's coordinates, hover over a free spot in RViz (shown at the
 bottom of the window) or use "Publish Point".
 
 Exit code 0 means the goal was reached. Ctrl-C cancels the goal and stops the base.
-Stow the arm before driving: Nav2 plans with the base footprint only.
+Nav2 plans with the base footprint only, so the club must not stick out while
+driving. `go_to()`, `odom_drive.go_to()` and `base.turn_in_place()` all call
+`navigation/drive_guard.py` first: if the arm is tucked (club high and inside,
+`arm.tuck()`) or stowed, they drive; otherwise they tuck it first. If
+`/joint_states` hasn't arrived they don't drive at all.
 
 To check the robot is localized before sending goals (exit code 0 = localized):
 
@@ -84,7 +88,7 @@ clears the cell.
 
 ## Localization check
 
-Everything on the real course (ball, hole, where to stand) is in the map frame,
+Everything on the real course (ball, target, where to stand) is in the map frame,
 so a wrong AMCL pose sends the robot confidently to the wrong place.
 `navigation/localization.py` projects the current lidar scan (`/scan_filtered`)
 onto the map from AMCL's pose and checks that:
@@ -102,7 +106,7 @@ thresholds are at the top of `localization.py`.
 With `use_map: false` in `config/course.yaml` (the default), for a room that
 doesn't match the map:
 
-- the ball is found in the `odom` frame, and the hole is `hole_from_start`
+- the ball is found in the `odom` frame, and the target is `target_from_start`
   (metres ahead and to the left of where the robot is when the script starts);
 - `navigation/odom_drive.py` drives on wheel odometry: straight lines, turning in
   place first when pointing more than ~7° off. If the straight line would pass
@@ -120,6 +124,7 @@ Speeds, tolerances and the distance kept from the ball are at the top of
 |---|---|
 | `src/mini_golf/navigation/goal.py` | `go_to()`: Nav2 goal, final approach, lidar stop check, accuracy check; `map_pose()` |
 | `src/mini_golf/navigation/final_approach.py` | The final-approach controller (no ROS, unit tested). Tolerances, speeds and gains at the top |
+| `src/mini_golf/navigation/drive_guard.py` | Tucks the club before any drive; refuses to drive if the arm pose is unknown |
 | `src/mini_golf/navigation/base.py` | Small moves sent straight to `/stretch/cmd_vel`: `turn_in_place()`, `stop_base()` (used by the ball search) |
 | `src/mini_golf/navigation/ball_obstacle.py` | Publishes the ball on `/ball_obstacle` for the costmaps |
 | `src/mini_golf/navigation/localization.py` | The localization check |

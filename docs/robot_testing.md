@@ -190,10 +190,10 @@ Keep T1 (navigation) and T2 (camera) running. Give the arm room: it moves out to
 the robot's right side.
 
 - **Real course** (`use_map: true`): localize first (A.6). Before C.4, set the
-  hole: run `python3 ~/mini_golf/scripts/set_hole.py --once` (T3) and click the
-  hole with **Publish Point** in RViz; it is saved to `config/course.yaml`.
+  target: run `python3 ~/mini_golf/scripts/set_target.py --once` (T3) and click the
+  target with **Publish Point** in RViz; it is saved to `config/course.yaml`.
 - **Test mode** (`use_map: false`): no localizing. Put the robot where it will
-  start, measure from it to the hole, and set `hole_from_start: [ahead, left]` in
+  start, measure from it to the target, and set `target_from_start: [ahead, left]` in
   `config/course.yaml`. Positions in C.4 are then in the odom frame, and
   `run_detection.py` / `run_scan.py` still print map-frame numbers (only useful
   relative to each other).
@@ -207,7 +207,7 @@ python3 ~/mini_golf/scripts/run_startup.py
 The robot homes (~30 s) and stows. It then lifts and extends the arm, turns the
 gripper outward, opens the claw for 2 s and closes it, raises the arm to the top,
 and turns the gripper to the front and then inward. The last log line is
-`Startup: done`. A `Clamped {'joint_lift': 0.3298...} -> {'joint_lift': 0.4}`
+`Startup: done`. A `Clamped {'joint_lift': 0.49} -> {'joint_lift': 0.86}`
 warning near the start is normal: the arm stays above the basket until it's out
 for the swing. Check the arm never touches the basket on the base.
 
@@ -220,11 +220,95 @@ python3 ~/mini_golf/scripts/run_detection.py
 ```
 
 Expect `detection: depth from /camera/aligned_depth_to_color/image_raw`, then five
-`[i] find_ball -> (x, y)` lines that agree to within a few cm. Compare them with
-**Publish Point** on the ball. Look at `output/debug/debug_color.png` (what the
-camera saw) and `output/debug/debug_mask.png`: the ball should be a white blob. If
-it isn't found, see the thresholds at the top of
-`src/mini_golf/perception/ball_detector.py`.
+`[i] find_ball -> (x, y)` lines that agree to within a few cm, and a `Median
+(...), spread ... cm` line. Compare them with **Publish Point** on the ball. Look
+at `output/debug/debug_color.png` (what the camera saw) and
+`output/debug/debug_mask.png`: the ball should be a white blob. If it isn't found,
+see the thresholds at the top of `src/mini_golf/perception/ball_detector.py`.
+
+To check accuracy relative to the robot (no localization needed), report in
+`base_link` (x forward, y left, from the middle of the base) and compare with a
+tape measure, with the ball at about 0.5, 1, 2 and 3 m:
+
+```bash
+python3 ~/mini_golf/scripts/run_detection.py --frame base_link --n 20
+```
+
+Good: a spread of about 1 cm at 1 m and 3 cm at 3 m. Then stand the pin on the
+floor 1 m ahead, put the ball touching it, and give the pin's position
+(`base_link`, at the middle of its base) so its white pixels are ignored:
+
+```bash
+python3 ~/mini_golf/scripts/run_detection.py --frame base_link --n 20 --pin 1.0 0.0
+```
+
+The ball should still be found on most frames (without `--pin` it usually isn't:
+the ball and pin merge into one white blob). Further away it gets harder: at
+2 m the ball is only ~7 px across.
+
+### 2a. Pointing the head
+
+Put the ball on the floor and give its position in `base_link` (x forward, y
+left, from the middle of the base; measure with a tape):
+
+```bash
+python3 ~/mini_golf/scripts/run_look_at.py 1.0 -0.5
+```
+
+The head turns to the point and logs `Head: pan ..., tilt ...`. It then saves
+`output/look_at/look_at.png` (upright, with a red cross at the centre) and logs
+`Ball at (...) in base_link, N deg from the image centre`; under ~3° is good.
+Try a point ahead, one on the right 20 cm in front of where the club hits (`0.2 -0.75`;
+the robot hides the impact spot itself from the camera) and one
+behind on the right (`-1.0 -0.5`). Then roll the ball slowly by hand while the
+head follows it:
+
+```bash
+python3 ~/mini_golf/scripts/run_look_at.py --follow --seconds 30
+```
+
+### 2b. Finding the pin
+
+Stand the pin on the floor and measure where it is in `base_link` (x forward, y
+left, from the middle of the base, to the middle of the pin's base):
+
+```bash
+python3 ~/mini_golf/scripts/run_target_detection.py --at 2.0 0.0
+```
+
+The head looks at the pin, then ten lines like `[i] camera (x, y)  lidar (x, y)
+-> (x, y) from camera+lidar` follow (`-` = that sensor didn't see it), and
+`output/target/target.png` is saved. Try 1, 2 and 3 m away. Readings should agree
+within ~2 cm; `from config` means neither sensor saw it. A pin within ~20 cm of a
+wall or other white thing is only found by the lidar.
+
+To see how small a knock is noticed (hit detection uses this):
+
+```bash
+python3 ~/mini_golf/scripts/run_target_detection.py --at 2.0 0.0 --move-test
+```
+
+and push the pin 1, 2, 3 cm, pressing Enter after each; each move is logged.
+
+### 2c. Tracking a rolling ball
+
+With the ball on the floor in view of the robot (it searches if it isn't):
+
+```bash
+python3 ~/mini_golf/scripts/run_track.py
+```
+
+When the log says `Tracking: roll the ball now`, roll it away from the robot by
+hand (slow, then medium, then fast; one roll per run). The head follows it. The
+run ends with `STOPPED: ...` (seen still for a second) or `LOST: ...` (out of
+sight long enough to have stopped, for example behind a box), the fastest speed
+seen, and where it stopped or should have. Measure where it really stopped and
+compare. Tracks are saved to `output/track/track_<time>.csv`. Add `--pin X Y`
+(odom frame) if the pin is in view.
+
+Once the robot can line up (C.4), `run_track.py --swing [--speed S]` hits the ball
+and tracks the shot. The club stays down until the ball stops, because the head
+can't move while the arm does.
 
 ### 3. Searching for the ball
 
@@ -254,11 +338,11 @@ Then with detection (the robot stows and searches first):
 python3 ~/mini_golf/scripts/run_line_up.py
 ```
 
-Expect `Lined up: robot at (...), 0.95 m from the ball, heading -N deg off pointing
-at the hole`. The robot faces along the ball-to-hole line but stands 0.95 m to the
-side of it, so the hole is N degrees to its right. That's correct, not an error:
-N is about 33 with the hole 1.5 m from the ball, 18 at 3 m and 9 at 6 m. Check on the floor that the robot faces the hole with the ball
-~0.95 m off its right side, where the club head passes, and that it didn't touch
+Expect `Lined up: robot at (...), 0.75 m from the ball, heading -N deg off pointing
+at the target`. The robot faces along the ball-to-target line but stands 0.75 m to the
+side of it, so the target is N degrees to its right. That's correct, not an error:
+N is about 27 with the target 1.5 m from the ball, 14 at 3 m and 7 at 6 m. Check on the floor that the robot faces the target with the ball
+~0.75 m off its right side, where the club head passes, and that it didn't touch
 the ball on the way.
 
 ### 5. Swing
@@ -269,12 +353,77 @@ With the robot lined up from C.4 (clear the area around the arm):
 python3 ~/mini_golf/scripts/run_swing.py
 ```
 
-The arm extends, the club turns out, the arm lowers until the club is 1 in above
-the floor, and the wrist swings back to the side and then through the ball. The
-swing goes lower than startup's basket limit (lift 0.33 m): the first time, watch
-that nothing touches the basket or the floor. Expect a `move_to_pose has no duration arg; using
-default speed` warning: the installed hello_helpers can't speed up the downswing
-yet.
+If the club isn't tucked it tucks first. Then the arm extends, the club turns to
+the backswing side (towards the robot's back) while it is still high, the arm
+lowers until the gripper tip is 43 cm above the floor, and the wrist swings through the
+ball. Afterwards the club rises first and then tucks (high and inside). The
+swing goes lower than startup's basket limit (lift 0.49 m, below the 0.86 m limit). The first time, run
+
+```bash
+python3 ~/mini_golf/scripts/run_swing.py --stop-before-downswing
+```
+
+which stops with the club lowered: check it clears the ball, the base, the basket
+and the floor, then press Enter to tuck without hitting.
+
+How hard it hits is the wrist speed in the downswing. Without `--speed` it uses
+the driver's default; with it, the speed in rad/s (limited to
+`MAX_DOWNSWING_SPEED` in `swing.py`), and optionally `--accel` in rad/s²:
+
+```bash
+python3 ~/mini_golf/scripts/run_swing.py --speed 2.0
+```
+
+Each run logs `downswing: asked ...; measured peak ... rad/s, at impact ... rad/s,
+took ... s`, read from `/joint_states`. If the measured speed doesn't rise when
+`--speed` does, stretch_body is limiting it.
+
+To tuck the club from any pose (and see whether it counts as tucked):
+
+```bash
+python3 ~/mini_golf/scripts/run_tuck.py     # exit code 0 = tucked
+```
+
+### 5a. Measuring the club
+
+Where the club head is at impact sets where the robot stands beside the ball.
+Until it is measured it comes from hand measurements (`robot_specs.py`). With a
+ball and room on the robot's right side:
+
+```bash
+python3 ~/mini_golf/scripts/measure_club.py
+```
+
+The club is lowered at the backswing side and turned slowly to the impact angle.
+Then, for each of five arm extensions, the terminal asks you to place the ball
+touching the middle of the club face on its front side and press Enter. Once, it
+also asks you to slide the ball ~10 cm along the face. Each point is logged
+against the hand measurements (`... cm off`). Afterwards the club is tucked and
+`config/club.yaml` is written. Expect a fit slope of about -1. Commit the file.
+
+### 5b. Calibrating the swing
+
+How far the ball rolls for each swing speed, and how straight it goes, on this
+floor. Needs a few metres of open floor in front of the robot, and ideally
+`config/club.yaml` from 5a:
+
+```bash
+python3 ~/mini_golf/scripts/calibrate_swing.py --speeds 1 1.5 2 2.5 --repeats 3
+```
+
+For each shot the terminal asks you to place the ball where the club head hits,
+then tells you how to move it (`move it 3 cm forward, 2 cm further out`) until it
+is within 2 cm. Step back; the robot swings and follows the ball until it stops
+(the club stays down until then). Each shot logs `... m, ... deg from straight
+ahead`. Fetch the ball for the next one; type `s` at a prompt to stop early. At
+the end the fit is logged (`distance = K * speed^2 (up to ... m ...)`,
+deceleration, direction ± scatter) and `config/swing_calibration.yaml` is
+written. Commit it, and re-run on each new floor surface. Saved shots can be
+refitted later without the robot:
+
+```bash
+python3 ~/mini_golf/scripts/calibrate_swing.py --fit-only output/calibration/swings_<time>.csv
+```
 
 ### 6. Full shot
 
@@ -284,11 +433,52 @@ python3 ~/mini_golf/scripts/play.py
 
 This runs C.1, C.3, C.4 and C.5 in a row. On the real course it first runs the
 localization check and stops with `Not localized` if it fails; in test mode it logs
-`test mode: hole at (...)` instead. The last log line is `Shot done. Now at
+`test mode: target at (...)` instead. The last log line is `Shot done. Now at
 ...`. If no ball is found it assumes the ball is 1.5 m straight ahead
 (`fallback_ball_distance` in `config/course.yaml`).
 
 ---
+
+## Logs of each run
+
+`run_track.py` and `calibrate_swing.py` log every run in `output/games/<date>_<time>_<kind>/`
+(`game.json`, pictures). To see the latest one (no robot needed):
+
+```bash
+python3 ~/mini_golf/scripts/show_game.py
+```
+
+It prints each shot (where the ball started and stopped, the speed, the
+result) and saves `game.png` in the folder. Copy `output/games/` off the robot
+after a session: it isn't in git.
+
+## The obstacle map
+
+With boxes taller than 17 cm placed around the robot, and the arm stowed or
+tucked (it turns on the spot):
+
+```bash
+python3 ~/mini_golf/scripts/run_obstacle_map.py
+```
+
+After ~10 s it logs how many cells the lidar marked and saves
+`output/obstacles/grid.png`: a 10 m square around the robot (x to the right, y
+up), map walls black (real course only), lidar marks dark red, the robot as a
+blue circle with a line for its heading. Each box should show (its near side) where it
+really is. `--no-turn` skips the turn.
+
+## Asking for help
+
+When the game needs a person (a ball it can't find or can't play), it stops the
+base, tucks the club, logs `HELP NEEDED: ...` and waits for a key press in the
+terminal it was started from. Test that on its own:
+
+```bash
+python3 ~/mini_golf/scripts/run_help.py               # press Enter to continue
+python3 ~/mini_golf/scripts/run_help.py --choices y n # type y or n, then Enter
+```
+
+The message is repeated every 30 s while it waits.
 
 ## Stopping
 

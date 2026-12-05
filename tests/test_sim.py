@@ -1,0 +1,99 @@
+"""Tests for the simulated robot (F3 basics): its physics, camera, lidar and TF,
+and a few robot scripts run end to end against it (scripts/sim_run.py)."""
+import math
+import os
+import subprocess
+import sys
+
+import numpy as np
+import pytest
+
+world_mod = pytest.importorskip('mini_golf.devtools.sim.world')
+sensors = pytest.importorskip('mini_golf.devtools.sim.sensors')
+rm = pytest.importorskip('mini_golf.devtools.sim.robot_model')
+detector = pytest.importorskip('mini_golf.perception.ball_detector')
+
+REPO = os.path.join(os.path.dirname(__file__), '..')
+
+
+def run_until_still(w, dt=0.01, limit=30.0):
+    t = 0.0
+    while w.ball_moving() and t < limit:
+        w.step(dt, t, False)
+        t += dt
+    return t
+
+
+def test_ball_rolls_v_squared_over_2a():
+    w = world_mod.World(ball=(0.0, 0.0), pin=None)
+    w.roll_ball(1.2, 0.0)
+    run_until_still(w)
+    assert w.snapshot()['ball'][0] == pytest.approx(1.2 ** 2 / (2 * world_mod.ROLL_DECEL), abs=0.02)
+
+
+def test_ball_bounces_off_a_wall_and_keeps_some_speed():
+    w = world_mod.World(room=(-1.0, 1.0, -3.0, 3.0), ball=(0.0, 0.0), pin=None)
+    w.roll_ball(1.5, 0.0)
+    run_until_still(w)
+    x = w.snapshot()['ball'][0]
+    assert x < 1.0 - world_mod.BALL_RADIUS and 'bounce' in {e for _, e in w.events}
+
+
+def test_ball_hitting_the_pin_counts_and_pushes_it():
+    w = world_mod.World(ball=(0.0, 0.0), pin=(1.0, 0.0))
+    w.roll_ball(1.5, 0.0)
+    run_until_still(w)
+    assert w.pin_hits == 1 and w.snapshot()['pin'][0] > 1.0
+
+
+def test_club_strike_only_hits_a_ball_at_the_club_head():
+    w = world_mod.World(ball=(1.0, 0.0), pin=None)
+    assert not w.club_strike((1.2, 0.0), (2.0, 0.0), 0.0)
+    assert w.club_strike((1.01, 0.0), (2.0, 0.0), 0.0)
+    assert w.snapshot()['ball'][2] == pytest.approx(2.0 * world_mod.CLUB_HIT_GAIN)
+
+
+def test_camera_shows_the_ball_where_the_detector_finds_it():
+    """Render, then run the real detector maths on the picture: the ball comes
+    back where it is (checks the head kinematics, the sideways camera and depth)."""
+    w = world_mod.World(ball=(1.3, -0.3), pin=None)
+    cam = rm.head_frames(-0.25, -0.75)['camera_color_optical_frame']
+    bgr, depth = sensors.render_camera(w, cam)
+    blobs = detector._find_ball_blobs(None, bgr, quiet=True)
+    assert blobs, 'ball not in view'
+    u, v, _ = blobs[0]
+    z = depth[int(v), int(u)] / 1000.0
+    p = cam @ np.array([(u - rm.CX) * z / rm.FX, (v - rm.CY) * z / rm.FY, z, 1.0])
+    assert p[:2] == pytest.approx((1.3, -0.3), abs=0.03)
+
+
+def test_lidar_sees_walls_and_the_pin():
+    w = world_mod.World(room=(-2.0, 4.0, -3.0, 3.0), pin=(2.0, 0.0))
+    r = sensors.lidar_ranges(w)
+    a = -math.pi + np.arange(sensors.LIDAR_BEAMS) * 2 * math.pi / sensors.LIDAR_BEAMS
+    # the laser faces backwards: laser angle pi (= -pi) looks along base +x
+    ahead = r[np.argmin(np.abs(np.abs(a) - math.pi))]
+    assert ahead == pytest.approx(2.0 - world_mod.pin_radius(0.1664) - 0.004, abs=0.01)
+    behind = r[np.argmin(np.abs(a))]
+    assert behind == pytest.approx(2.0 + 0.004, abs=0.01)
+
+
+def sim_run(*args, timeout=240):
+    env = dict(os.environ)
+    out = subprocess.run([sys.executable, os.path.join(REPO, 'scripts', 'sim_run.py'), *args],
+                         capture_output=True, text=True, timeout=timeout, env=env)
+    return out.returncode, out.stdout + out.stderr
+
+
+@pytest.mark.parametrize('args,expect', [
+    (('run_detection.py', '--frame', 'base_link', '--n', '3'), 'seen on 3 of 3 frames'),
+    (('run_tuck.py',), 'tucked=True'),
+    (('--scenario', 'boxes', 'run_target_detection.py', '--at', '3.5', '0.0', '--n', '2'),
+     'from camera+lidar'),
+    (('--scenario', 'boxes', 'run_obstacle_map.py', '--seconds', '2', '--no-turn'),
+     'cells marked by the lidar'),
+])
+def test_scripts_run_against_the_sim(args, expect):
+    code, out = sim_run('--speed', '5', *args)
+    assert code == 0, out[-2000:]
+    assert expect in out, out[-2000:]

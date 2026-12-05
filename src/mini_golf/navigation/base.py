@@ -5,6 +5,7 @@
 
 Both use goal.py's /stretch/cmd_vel publisher (goal.setup(node) creates it) and
 the robot's odometry pose. The base must be in navigation mode to move.
+turn_in_place() tucks the club first if it is out (drive_guard).
 """
 import math
 import time
@@ -12,15 +13,18 @@ import time
 from geometry_msgs.msg import Twist
 import hello_helpers.hello_misc as hm
 
-from mini_golf.navigation import goal
+from mini_golf.navigation import drive_guard, goal
 
 TURN_SPEED = 0.4               # rad/s, max speed for turn_in_place
 
 
 def turn_in_place(node, angle, timeout=30.0):
-    """Turn the base in place by angle (rad, CCW positive) using cmd_vel."""
+    """Turn the base in place by angle (rad, CCW positive) using cmd_vel.
+    Returns False (without turning) if the arm isn't safe to drive with."""
     if not hasattr(node, 'nav_cmd_vel'):
         goal.setup(node)
+    if not drive_guard.require_safe_arm(node):
+        return False
     node.switch_to_navigation_mode()
     time.sleep(1.0)
 
@@ -37,6 +41,7 @@ def turn_in_place(node, angle, timeout=30.0):
         node.nav_cmd_vel.publish(cmd)
         time.sleep(0.05)
     stop_base(node)   # must fully stop before switching back to position mode
+    return True
 
 
 def stop_base(node):

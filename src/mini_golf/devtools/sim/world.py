@@ -1,0 +1,154 @@
+"""The simulated room: walls, round boxes, the pin, the ball and the robot's base.
+
+Everything is in the odom frame (the fake's map frame is the same). The ball
+rolls with a constant deceleration, bounces off the walls, boxes and the pin
+(keeping RESTITUTION of its speed), and stops when slow. A hit on the pin can
+nudge it (PIN_PUSH), as a real pin wobbles a little.
+"""
+import math
+import threading
+
+ROLL_DECEL = 0.4            # m/s^2 on the simulated floor
+RESTITUTION = 0.6           # speed kept after a bounce
+STOP_SPEED = 0.01           # m/s
+BALL_RADIUS = 0.021335
+PIN_PUSH = 0.02             # m the pin moves when hit hard
+PIN_PUSH_SPEED = 0.3        # m/s, harder hits than this move the pin
+CLUB_HIT_RADIUS = 0.035     # m, ball centre to club head centre for a hit
+CLUB_HIT_GAIN = 1.0         # ball speed / club head speed at the hit
+
+
+# A standard bowling pin's radius (m) against height (m), roughly from its
+# published dimensions: 5.2 cm across at the base, 12.1 cm at its widest
+# (11.4 cm up), a 4.6 cm neck (25 cm up), 38.1 cm tall.
+# (height, radius) m. Measured in R1: 8.6 cm wide at ball height, 11.1 cm at 17 cm.
+PIN_PROFILE = [(0.0, 0.026), (0.021, 0.043), (0.05, 0.050), (0.08, 0.056), (0.114, 0.0605),
+               (0.15, 0.0585), (0.17, 0.0555), (0.19, 0.050), (0.254, 0.023), (0.29, 0.025),
+               (0.32, 0.031), (0.35, 0.029), (0.381, 0.012)]
+
+
+def pin_radius(z):
+    """The bowling pin's radius (m) at height z (m)."""
+    for (z0, r0), (z1, r1) in zip(PIN_PROFILE, PIN_PROFILE[1:]):
+        if z <= z1:
+            return r0 + (r1 - r0) * (max(z, z0) - z0) / (z1 - z0)
+    return PIN_PROFILE[-1][1]
+
+
+PIN_RADIUS_AT_BALL = pin_radius(BALL_RADIUS)   # where the ball touches it (~4.3 cm)
+
+
+class World:
+    def __init__(self, room=(-2.0, 6.0, -3.0, 3.0), robot=(0.0, 0.0, 0.0), ball=None, pin=None,
+                 boxes=(), decel=ROLL_DECEL, hand_roll=(0.8, 0.0)):
+        """room: (x_min, x_max, y_min, y_max) walls. robot: base (x, y, yaw).
+        ball, pin: (x, y) or None. boxes: [(x, y, radius, height)] (round boxes).
+        hand_roll: velocity (vx, vy in the robot's frame) the "person" rolls the
+        ball at when a script asks for it."""
+        self.lock = threading.RLock()
+        self.room = room
+        self.base = list(robot)
+        self.ball = None if ball is None else [ball[0], ball[1], 0.0, 0.0]
+        self.pin = None if pin is None else list(pin)
+        self.boxes = [tuple(b) for b in boxes]
+        self.decel = decel
+        self.hand_roll = hand_roll
+        self.cmd_vel = (0.0, 0.0)
+        self.cmd_vel_time = -1e9
+        self.events = []                 # (time, what) for tests: 'hit', 'pin_hit', 'bounce'
+        self.pin_hits = 0
+
+    # --- people ---
+
+    def place_ball(self, x, y):
+        with self.lock:
+            self.ball = [x, y, 0.0, 0.0]
+
+    def remove_ball(self):
+        with self.lock:
+            self.ball = None
+
+    def roll_ball(self, vx, vy):
+        with self.lock:
+            if self.ball is not None:
+                self.ball[2], self.ball[3] = vx, vy
+
+    def push_pin(self, dx, dy):
+        with self.lock:
+            if self.pin is not None:
+                self.pin[0] += dx
+                self.pin[1] += dy
+
+    # --- physics ---
+
+    def step(self, dt, now, base_moving):
+        with self.lock:
+            if base_moving and now - self.cmd_vel_time < 0.5:
+                v, w = self.cmd_vel
+                x, y, a = self.base
+                self.base = [x + v * math.cos(a) * dt, y + v * math.sin(a) * dt, a + w * dt]
+            if self.ball is None:
+                return
+            x, y, vx, vy = self.ball
+            speed = math.hypot(vx, vy)
+            if speed < STOP_SPEED:
+                self.ball[2] = self.ball[3] = 0.0
+                return
+            new = max(0.0, speed - self.decel * dt)
+            vx, vy = vx * new / speed, vy * new / speed
+            x, y = x + vx * dt, y + vy * dt
+            x, y, vx, vy = self._bounce(x, y, vx, vy, now)
+            self.ball = [x, y, vx, vy]
+
+    def _bounce(self, x, y, vx, vy, now):
+        x0, x1, y0, y1 = self.room
+        r = BALL_RADIUS
+        if x < x0 + r or x > x1 - r:
+            x = min(max(x, x0 + r), x1 - r)
+            vx, vy = -vx * RESTITUTION, vy * RESTITUTION
+            self.events.append((now, 'bounce'))
+        if y < y0 + r or y > y1 - r:
+            y = min(max(y, y0 + r), y1 - r)
+            vx, vy = vx * RESTITUTION, -vy * RESTITUTION
+            self.events.append((now, 'bounce'))
+        circles = [(bx, by, br, 'bounce') for bx, by, br, _ in self.boxes]
+        if self.pin is not None:
+            circles.append((self.pin[0], self.pin[1], PIN_RADIUS_AT_BALL, 'pin_hit'))
+        for cx, cy, cr, what in circles:
+            dx, dy = x - cx, y - cy
+            d = math.hypot(dx, dy)
+            if 0 < d < cr + r:
+                nx, ny = dx / d, dy / d
+                vn = vx * nx + vy * ny
+                if vn < 0:                                   # moving into it
+                    if what == 'pin_hit':
+                        self.pin_hits += 1
+                        if -vn > PIN_PUSH_SPEED:
+                            self.push_pin(-nx * PIN_PUSH, -ny * PIN_PUSH)
+                    vx, vy = (vx - 2 * vn * nx) * RESTITUTION, (vy - 2 * vn * ny) * RESTITUTION
+                    self.events.append((now, what))
+                x, y = cx + nx * (cr + r), cy + ny * (cr + r)
+        return x, y, vx, vy
+
+    def club_strike(self, head, head_velocity, now):
+        """The club head is at head (x, y) moving at head_velocity: hit the ball
+        if it is there and still."""
+        with self.lock:
+            if self.ball is None or math.hypot(self.ball[2], self.ball[3]) > 0.05:
+                return False
+            if math.hypot(self.ball[0] - head[0], self.ball[1] - head[1]) > CLUB_HIT_RADIUS:
+                return False
+            self.ball[2] = head_velocity[0] * CLUB_HIT_GAIN
+            self.ball[3] = head_velocity[1] * CLUB_HIT_GAIN
+            self.events.append((now, 'hit'))
+            return True
+
+    def ball_moving(self):
+        with self.lock:
+            return self.ball is not None and math.hypot(self.ball[2], self.ball[3]) > STOP_SPEED
+
+    def snapshot(self):
+        with self.lock:
+            return {'base': tuple(self.base), 'ball': None if self.ball is None else tuple(self.ball),
+                    'pin': None if self.pin is None else tuple(self.pin), 'boxes': list(self.boxes),
+                    'room': self.room}

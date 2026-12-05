@@ -8,6 +8,7 @@ HelloNode):
     goal.setup(node)
     ok = goal.go_to(node, x, y, yaw)
     pose = goal.map_pose(node)       # robot (x, y, yaw) in the map frame, or None
+    pose = goal.world_pose(node, frame)   # same, in 'map' or 'odom' (course.world_frame())
 
 1. Nav2 (Regulated Pure Pursuit) plans a path and follows it to within its
    goal tolerance (0.15 m / 0.25 rad, config/nav2_params.yaml), avoiding
@@ -32,7 +33,7 @@ from rclpy.qos import qos_profile_sensor_data
 from rclpy.time import Time
 from sensor_msgs.msg import LaserScan
 
-from mini_golf.navigation import final_approach
+from mini_golf.navigation import drive_guard, final_approach
 from mini_golf.ros_utils import set_quaternion_yaw, wait_for, yaw_from_quaternion
 
 POS_REQ = 0.05                 # m, required accuracy (relative to AMCL's estimate)
@@ -67,9 +68,14 @@ def setup(node):
 
 
 def go_to(node, x, y, yaw):
-    """Drive to (x, y, yaw) in the map frame. Returns True on success."""
+    """Drive to (x, y, yaw) in the map frame. Returns True on success.
+
+    Tucks the club first if it is out (drive_guard), and doesn't drive if the
+    arm's pose is unknown."""
     log = node.get_logger()
     goal = (x, y, yaw)
+    if not drive_guard.require_safe_arm(node):
+        return False
     node.switch_to_navigation_mode()
     try:
         if not nav2_go_to(node, goal):
@@ -164,6 +170,16 @@ def final_approach_pass(node, goal):
         time.sleep(1.0 / RATE)
     log.error('Final approach timed out')
     return False
+
+
+def world_pose(node, frame):
+    """Robot (x, y, yaw) in frame: 'map' (TF, see map_pose) or 'odom' (the
+    driver's odometry). None if the map pose is unavailable or stale."""
+    if frame == 'odom':
+        return tuple(node.get_robot_floor_pose_xya()[0])
+    if frame == 'map':
+        return map_pose(node)
+    raise ValueError(f'world_pose: unknown frame {frame!r}')
 
 
 def map_pose(node):
