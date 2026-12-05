@@ -365,12 +365,37 @@ Then with detection (the robot stows and searches first):
 python3 ~/mini_golf/scripts/run_line_up.py
 ```
 
-Expect `Lined up: robot at (...), 0.75 m from the ball, heading -N deg off pointing
-at the target`. The robot faces along the ball-to-target line but stands 0.75 m to the
-side of it, so the target is N degrees to its right. That's correct, not an error:
-N is about 27 with the target 1.5 m from the ball, 14 at 3 m and 7 at 6 m. Check on the floor that the robot faces the target with the ball
-~0.75 m off its right side, where the club head passes, and that it didn't touch
-the ball on the way.
+Expect `Lined up: robot at (...), 0.75 m from the ball, facing 28 deg right of the
+ball-to-target line for the swing's bias; the shot would be N deg off the target`.
+The swing sends the ball ~28 deg left of where the robot faces (measured in R1),
+so the robot faces that much right of the line from the ball to the target, with
+the ball ~0.75 m off its right side, where the club head passes. N is what's left
+after Nav2's tolerance (up to ~14 deg); the precise approach below fixes it.
+Check on the floor that it didn't touch the ball on the way.
+
+### 4a. The precise approach (N2, N4, N5)
+
+```bash
+python3 ~/mini_golf/scripts/run_approach.py [--ball X Y] [--target X Y] [--check] [--show]
+```
+
+It finds the ball (or takes `--ball`), drives to the **staging pose** 0.5 m back
+from the shot pose with the club tucked (Nav2 with the ball marked as an obstacle,
+or odometry round it: `test_room_driver` in `config/course.yaml`, or `--driver`),
+then lines up in small steps: `approach N: ball (...) in base_link, heading ... off,
+extension ...: rotate / extend / translate / sidestep ...` until the ball is 20 cm in
+front of the club head (within 1 cm) and the heading within 0.5 deg. The robot hides
+the impact spot from the camera, so the last 20 cm forward are blind (odometry):
+`approach: blind move 20.0 cm forward, odometry says ... cm`. Then `Lined up in N
+looks: ...`.
+
+- `--check`: the pre-swing check (`pre-swing check: ok`, or what's wrong). Put a box
+  in the swing arc (in front of the club, within ~0.5 m): it must refuse.
+- `--show`: lowers the club at the backswing side, then turns it slowly to 6 cm
+  behind the ball. Measure: the club face level with the middle of the ball, ~6 cm
+  behind it. Press Enter: it rises and tucks.
+- Repeat from three approach angles (put the ball at different places around the
+  robot). The R2 numbers: the final errors logged, and the tape measurements.
 
 ### 5. Swing
 

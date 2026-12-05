@@ -32,20 +32,20 @@ def head_in_map(pose, head_xy=None):
 
 def test_shot_pose_ball_to_the_right_facing_target():
     # Target straight ahead (+x): robot faces +x, ball 1 m off its right side (-y).
-    x, y, yaw = moving.shot_pose((0.0, 0.0), (5.0, 0.0), head_xy=(0.0, -1.0))
+    x, y, yaw = moving.shot_pose((0.0, 0.0), (5.0, 0.0), head_xy=(0.0, -1.0), bias=0.0)
     assert (x, y, yaw) == pytest.approx((0.0, 1.0, 0.0))
 
 
 def test_shot_pose_other_direction():
     # Target straight up (+y): robot faces +y, so its right side is +x.
-    x, y, yaw = moving.shot_pose((1.0, 1.0), (1.0, 3.0), head_xy=(0.0, -1.0))
+    x, y, yaw = moving.shot_pose((1.0, 1.0), (1.0, 3.0), head_xy=(0.0, -1.0), bias=0.0)
     assert (x, y, yaw) == pytest.approx((0.0, 1.0, math.pi / 2))
 
 
 @pytest.mark.parametrize('ball,target', [((0.3, -1.2), (4.0, 2.5)), ((-3.0, 1.0), (-5.0, -2.0)),
                                        ((25.0, 14.0), (21.0, 14.6))])
 def test_shot_pose_club_head_on_ball_facing_target(ball, target):
-    pose = moving.shot_pose(ball, target)
+    pose = moving.shot_pose(ball, target, bias=0.0)
     assert head_in_map(pose) == pytest.approx(ball)
     # facing the target, so the club (moving forward) sends the ball toward it
     to_target = math.atan2(target[1] - ball[1], target[0] - ball[0])
@@ -250,3 +250,39 @@ def test_route_to_real_shot_pose_avoids_ball():
     pts = od.route((0.0, 0.0), (gx, gy), ball_xy=ball)
     legs = [(0.0, 0.0)] + pts
     assert all(od.segment_distance(ball, a, b) >= od.AVOID_RADIUS - 1e-9 for a, b in zip(legs, legs[1:]))
+
+
+
+# --- the swing's leftward bias, staging and pre-impact poses (N2, N4) ---
+
+def test_shot_pose_turns_right_by_the_bias():
+    ball, target = (1.0, 0.0), (4.0, 0.0)
+    bias = math.radians(28)
+    x, y, yaw = moving.shot_pose(ball, target, head_xy=(0.0, -0.75), bias=bias)
+    assert yaw == pytest.approx(-bias)                     # faces 28 deg right of the target
+    # the club head (0, -0.75 in base_link) is still on the ball
+    c, s = math.cos(yaw), math.sin(yaw)
+    assert (x + c * 0.0 - s * -0.75, y + s * 0.0 + c * -0.75) == pytest.approx(ball)
+    # and the ball, leaving bias left of the heading, goes at the target
+    assert yaw + bias == pytest.approx(math.atan2(target[1] - ball[1], target[0] - ball[0]))
+
+
+def test_shot_pose_uses_the_calibrated_bias_by_default():
+    from mini_golf.game import shot_model
+    _, _, yaw = moving.shot_pose((0.0, 0.0), (3.0, 0.0))
+    assert yaw == pytest.approx(-shot_model.MODEL.direction_bias)
+
+
+def test_staging_and_pre_impact_poses_are_back_along_the_heading():
+    pose = (2.0, 1.0, math.pi / 2)
+    assert moving.staging_pose(pose) == pytest.approx((2.0, 1.0 - moving.STAGING_BACKOFF, math.pi / 2))
+    assert moving.pre_impact_pose(pose, 0.2) == pytest.approx((2.0, 0.8, math.pi / 2))
+
+
+def test_staging_problem():
+    ob = pytest.importorskip('mini_golf.world.obstacles')
+    g = ob.ObstacleGrid.empty((0.0, 0.0), size=6.0)
+    assert moving.staging_problem(g, (0.0, 0.0, 0.0), (1.0, 0.0)) == ''
+    assert 'on the ball' in moving.staging_problem(g, (0.0, 0.0, 0.0), (0.2, 0.0))
+    g.add_points([(0.1, 0.0)], now=0.0)                  # an obstacle under the pose
+    assert 'not free' in moving.staging_problem(g, (0.0, 0.0, 0.0), (1.0, 0.0))

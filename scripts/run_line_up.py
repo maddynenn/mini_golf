@@ -12,16 +12,18 @@ with RViz "Publish Point"; odom frame in test mode):
 
     python3 ~/mini_golf/scripts/run_line_up.py --ball 28.5 10.8
 
-The target is set in config/course.yaml; the robot stops beside the ball, facing
-the target, with the ball where the club head passes
-(see shot.shot_pose).
+The target is set in config/course.yaml; the robot stops beside the ball, with
+the ball where the club head passes, facing ~28 deg right of the target: the
+swing sends the ball that much left of the heading (see shot.shot_pose). This is
+the rough line-up only (Nav2's tolerance); run_approach.py adds the precise
+approach (N4).
 """
 import argparse
 import math
 
 import _paths  # noqa: F401  (makes mini_golf importable)
 
-from mini_golf.game import course, shot
+from mini_golf.game import course, shot, shot_model
 from mini_golf.navigation import goal
 from mini_golf.perception import ball_detector, ball_search
 from mini_golf.ros_utils import run_node
@@ -56,11 +58,15 @@ def line_up(node, given_ball=None):
     pose = goal.world_pose(node, frame)
     if pose is not None:
         x, y, yaw = pose
-        to_target = math.atan2(target[1] - y, target[0] - x)
-        off = math.degrees((to_target - yaw + math.pi) % (2 * math.pi) - math.pi)
+        # The ball leaves direction_bias left of the robot's heading (R1: ~28 deg), so
+        # the robot faces that much right of the ball-to-target line.
+        bias = shot_model.MODEL.direction_bias
+        want = math.atan2(target[1] - ball[1], target[0] - ball[0])
+        off = math.degrees((want - (yaw + bias) + math.pi) % (2 * math.pi) - math.pi)
         log.info(f'{"Lined up" if ok else "FAILED to line up"}: robot at ({x:.2f}, {y:.2f}, '
-                 f'{yaw:.2f}), {math.hypot(ball[0] - x, ball[1] - y):.2f} m from the ball, '
-                 f'heading {off:+.0f} deg off pointing at the target')
+                 f'{yaw:.2f}), {math.hypot(ball[0] - x, ball[1] - y):.2f} m from the ball, facing '
+                 f'{math.degrees(bias):.0f} deg right of the ball-to-target line for the swing\'s '
+                 f'bias; the shot would be {off:+.1f} deg off the target')
     return ok
 
 

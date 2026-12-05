@@ -139,12 +139,13 @@ each step are in brackets (section 6).
    the club head passes: about 0.75 m off its right side at extension 0.2 m
    (measured, `config/club.yaml`; it changes with the extension, M3). The base footprint and the club's swing
    arc must both be clear of obstacles; if not, the shot is rejected in step 7.
-   *[done: basic `shot.shot_pose`; G2, M3]*
+   *[done: `shot.shot_pose` with the bias (N2); the obstacle checks: G2]*
 9. **Rough drive (fast).** With the club tucked (checked, never assumed), drive
-   with Nav2 to a **staging pose**: the shot pose moved back about 0.4 m along
-   the shot line. From there the ball is ahead and to the right, in view of the
+   with Nav2 to a **staging pose**: the shot pose moved back 0.5 m along its
+   heading. From there the ball is ahead and to the right, in view of the
    head camera. The ball is marked as an obstacle so the base keeps away from it.
-   *[done: Nav2 with ball obstacle on the course; N1, N2, M2]*
+   In the test room: Nav2 with `use_map:=false`, or odometry round the ball.
+   *[done: `shot.drive_to_staging` (N2); N1; M2's tuck guard]*
 10. **Precise approach (slow, camera).** The camera can't see the ball at the
     club head (R1: the robot's body is in the way), so the robot lines up with
     the ball a little **ahead** of the club head, where it can be seen
@@ -154,19 +155,19 @@ each step are in brackets (section 6).
     moves:
     - turn in place until the heading matches the shot heading (odometry
       yaw);
-    - drive straight forward or back until the ball is `PRE_IMPACT_AHEAD` in
-      front of the club head along the heading;
     - set the arm extension so the club head reaches the ball's distance out to
-      the side.
+      the side (or, out of the arm's range, sidestep);
+    - drive straight forward or back until the ball is `PRE_IMPACT_AHEAD` in
+      front of the club head along the heading.
 
     Repeat until within tolerance, then drive straight forward
     `PRE_IMPACT_AHEAD` on odometry. The base never comes closer to the ball than
-    `MIN_BASE_TO_BALL`; if it would, back off and try again. *[N4]*
+    `MIN_BASE_TO_BALL`. *[done: `navigation/approach.py` (N4)]*
 11. **Check before swinging.** The ball was within tolerance at the last
     camera measurement and the blind move went as commanded (odometry), the pin
     estimate is up to date, and the lidar sees nothing
     in the club's swing arc. If any check fails, go back to step 10, or to step 7
-    if the ball moved. *[N5]*
+    if the ball moved. *[done: `game/preswing.py` (N5), the swing's `check`]*
 12. **Swing.** *[M1, M2]*
     - Extend the arm and turn the club out **with the club high and turned to
       the backswing side**, then lower it, so the club never comes down on the
@@ -236,7 +237,7 @@ Update this table as work progresses.
 | Arm moves that keep off the basket | `manipulation/arm.py` | Done (`MIN_LIFT` 0.86 measured in R1; `MIN_WRIST_PITCH` still a placeholder) | 2026-12-03 |
 | Ball detection (white, ball-sized, on the floor; rejects robot parts with no depth) | `perception/ball_detector.py` | Done for still frames (extended in P2) | yes |
 | Ball search: head sweep (3 tilts), 3-frame confirmation, one 90° base turn | `perception/ball_search.py` | Partial (no hint, no relocation) | yes |
-| Where to stand: club head at impact on the ball, facing the target | `game/shot.py`, `CLUB_HEAD_AT_IMPACT` | Partial (fixed extension; no obstacle check; **doesn't yet turn for the 28° direction bias**, G2/N4) | not checked |
+| Where to stand: club head at impact on the ball, facing the target | `game/shot.py`, `CLUB_HEAD_AT_IMPACT` | Partial (turns for the 28° bias since N2; no obstacle check yet, G2) | not checked |
 | Drive to a pose with Nav2, ball marked as an obstacle (course) | `navigation/goal.py`, `navigation/ball_obstacle.py` | Done | yes |
 | Drive on odometry around the ball (test room) | `navigation/odom_drive.py` | Partial (no obstacle avoidance, lidar stop only) | yes |
 | Final approach controller | `navigation/final_approach.py` | Off (drove away from the goal on the robot, cause unknown) | failed |
@@ -264,10 +265,10 @@ Update this table as work progresses.
 | P5 | Hit judgement | Code ready | | Branch `gp-p5-hit-judgement`: `game/hit.py` (track-based, no pin-moved check), `run_hit_check.py`. Test in R2 |
 | P6 | Ball search from a hint | Not started | | Needs P1 |
 | N1 | Nav2 in the test room (no map, odom frame) | Code ready | | Branch `gp-n1-test-room-nav2`: launch `use_map:=false`, `course.yaml test_room_driver`. Test in R2. Fallback: odom_drive (the default) |
-| N2 | Staging pose and rough drive, tuck guard | Not started | | |
+| N2 | Staging pose and rough drive, tuck guard | Code ready | | Branch `gp-n2-n4-n5-approach` (with N4, N5): `shot.staging_pose`, `drive_to_staging`; the shot pose turns for the 28° bias. Test in R2 (`run_approach.py`) |
 | N3 | Viewing-spot selection | Code ready | | Branch `gp-n3-viewpoint`: `navigation/viewpoint.py`. Robot test with P6 (R2) |
-| N4 | Precise camera-based approach | Not started | | Needs M3, P1, P2. After R1: lines up with the ball ~20 cm ahead of the club head (the impact spot is hidden), then moves forward blind |
-| N5 | Pre-swing check | Not started | | After R1: the ball can't be re-checked at the club head by camera |
+| N4 | Precise camera-based approach | Code ready | | Branch `gp-n2-n4-n5-approach`: `navigation/approach.py`, `run_approach.py`. Lines up with the ball 20 cm ahead of the club head, then 20 cm forward blind. Sim: within 0.5 cm. Test in R2 |
+| N5 | Pre-swing check | Code ready | | Branch `gp-n2-n4-n5-approach`: `game/preswing.py` (last look, blind-move odometry, lidar in the swing arc). Test in R2 (`run_approach.py --check`) |
 | N6 | Localization re-check between strokes | Not started | | |
 | G1 | Ball roll model (simulate a shot on the grid) | Code ready | | Branch `gp-g1-ball-model`. Tune `restitution` and check `decel` against R2/R3 logs (R1's 0.10 m/s² is doubtful) |
 | G2 | Playability, standing spot and swing arc checks, distance-to-pin field | Not started | | Needs F2. Stance must allow for the 28° bias and the measured 0.75 m club offset |
@@ -1303,14 +1304,26 @@ if you change them.
 
 #### N2. Staging pose and rough drive
 
-- **Build:** in `game/shot.py`:
-  - `staging_pose(shot_pose, backoff=0.4)`: the shot pose moved back along its
-    heading.
-  - `drive_to_staging(node, ball, shot)`: tuck guard (M2), mark the ball as an
-    obstacle, `go_to` the staging pose. On failure, try a different shot (back to
-    G3, which excludes the failed stance).
-  - Check that the staging pose itself is free (G2).
-- **Offline test:** unit tests for the geometry; F3 run.
+- **Built** (branch `gp-n2-n4-n5-approach`, with N4 and N5), in `game/shot.py`:
+  - `shot_pose_for(ball, direction, head_xy, bias)` and `shot_pose(ball,
+    target)`: the club head on the ball, the robot facing **the shot direction
+    minus the swing's bias** (`shot_model.MODEL.direction_bias`, ~28° from R1),
+    so the ball, leaving that far left of the heading, goes where it should.
+    Before this the robot faced the target. `run_line_up.py` now reports how
+    far the shot would be off the target.
+  - `staging_pose(pose, backoff=0.5)` (0.5 m rather than 0.4, so the ball is
+    well in view ahead and to the right after Nav2's ±0.15 m) and
+    `pre_impact_pose(pose, 0.2)`: back along the heading.
+  - `staging_problem(grid, pose, ball)`: the staging pose must be off the ball
+    and, given an obstacle grid, free of obstacles (G2 will check the rest).
+  - `drive_to_staging(node, ball, pose, grid=None)`: Nav2 with the ball marked
+    on `/ball_obstacle` when `course.uses_nav2()` (N1), else `odom_drive`
+    round it; both tuck the club first. Returns `(ok, reason)`. (Trying a
+    different shot on failure is G3/G4's job.)
+- **Offline test:** `tests/test_geometry.py` (the bias, the default from the
+  calibration, the poses back along the heading, the staging problems); in the
+  sim, `run_approach.py` with both drivers (the fake Nav2 goes round the
+  marked ball; no `base touched ball`).
 - **Robot test (R2):** part of `run_approach.py` (N4).
 
 #### N3. Viewing-spot selection
@@ -1345,70 +1358,86 @@ if you change them.
 
 - **Why:** Nav2 stops within 15 cm and 14°. The pin needs about ±1° and a
   couple of cm.
-- **Build:** `navigation/approach.py`.
-  - **After R1:** the robot's body hides the club's impact spot from the head
-    camera, so the ball can't be measured where the club hits it. Line up with
-    the ball `PRE_IMPACT_AHEAD` (about 0.2 m) **in front** (+x) of the club head,
-    where it is visible, then drive straight forward that far on odometry with
-    the club raised. The shot heading is the shot direction minus M4's
-    direction bias (about 28° to the right of where the ball should go).
-  - **Pure part:**
-    `plan_correction(ball_in_base, shot_dir_in_base, club_head(ext), limits)`
-    returns the next small move: rotate by θ, or translate by d, or set the
-    extension. It respects `MIN_BASE_TO_BALL` and the extension range, and
-    reports when everything is within tolerance (heading `±0.5°`, along-track
-    `±1 cm` at `PRE_IMPACT_AHEAD`, out to the side `±1 cm`, all configurable).
-    `final_move(ahead)` is the blind last translation.
-  - **ROS part:** `align(node, shot)`.
-    1. Switch to position mode.
-    2. Point the head at the ball (P1).
-    3. Measure the ball in `base_link` (P2 `measure_ball`).
-    4. Compute the shot direction in `base_link` from the world-frame shot
-       direction and the odometry yaw (odometry is precise over short moves).
-       Alternatively, if the pin is in view, from the measured pin position.
-    5. Apply the correction:
-       - `rotate_mobile_base` and `translate_mobile_base` via `move_to_pose`
-         (small relative moves);
-       - the arm extension (the club can stay raised and turned back while the
-         arm extends).
-    6. Repeat (at most about 8 iterations), then the blind forward move.
-    7. If it can't converge, or the ball would be closer to the base than
-       allowed, back off to the staging pose and retry once, then report
-       failure.
-  - Decide what to do with the old `final_approach.py` (off): delete it or
-    keep it for reference, and update `docs/navigation.md`.
-- **Offline test:** unit tests for `plan_correction` (converges from errors up
-  to 20 cm and 15°, never violates `MIN_BASE_TO_BALL`, sign checks for the
-  backwards lidar / sideways camera). Also an F3 run with a noisy fake camera.
-- **Robot-ready when:** P1, P2 and M3 are done (M3 can use its default
-  formula).
-- **Robot test (R2):** `scripts/run_approach.py [--ball X Y]`. It finds the
-  ball, picks a straight shot towards the pin, drives to staging, aligns, and
-  stops (no swing). It logs the final errors.
-  - **Pass:** final errors within tolerance.
-  - Check the club head is at the ball after the blind move: lower the club
-    with `--show`, which lowers it at the backswing yaw and then rotates slowly
-    to just short of the ball. A person checks with a tape measure (the camera
-    can't).
-  - Repeat from three different approach angles.
+- **Built** (branch `gp-n2-n4-n5-approach`): `navigation/approach.py`.
+  - The robot's body hides the club's impact spot from the camera (R1), so the
+    robot lines up with the ball `PRE_IMPACT_AHEAD` (0.2 m) in front (+x) of
+    the club head, then drives that far straight forward on odometry (the
+    blind move).
+  - **Pure part:** `plan_correction(ball_base, yaw_error, extension,
+    club_model)` returns the next `Correction`, in this order:
+    1. `rotate` (clamped to 30°) while the heading is more than 0.5° off;
+    2. `extend` to the extension that puts the club head level with the ball
+       out to the side, if it is within `SWING_EXTENSION_RANGE` (0.10–0.45 m);
+       otherwise `sidestep` (turn 90°, drive, turn back) so the ball is at the
+       middle of the range;
+    3. `translate` (clamped to 0.3 m) while the ball is more than 1 cm from
+       0.2 m in front of the club head;
+    4. `done`, or `fail` if the ball is within `MIN_BASE_TO_BALL` (0.45 m) of
+       `base_link` or a sidestep would bring it there.
+  - **ROS part:** `align(node, shot_yaw, frame, ball_hint)`: position mode;
+    tucks the club first if it isn't (a stowed arm is low over the basket);
+    turns the world-frame shot heading into an odometry heading once; then up
+    to 12 rounds of: look at the ball, `measure_ball` in `base_link` (5
+    frames), `plan_correction`, apply it (`rotate_mobile_base` /
+    `translate_mobile_base` through `move_to_pose`, or `arm.move` for the
+    extension, the club staying tucked). When done, the blind move, with the
+    odometry before and after. Returns an `AlignResult` (the last look, its
+    errors, the extension, the blind move asked and measured).
+  - `swing.swing(..., extension=)`: the swing uses the extension N4 chose (it
+    doesn't pull the arm back in first if it's otherwise tucked).
+  - `scripts/run_approach.py [--ball X Y] [--target X Y] [--check] [--show]
+    [--driver nav2|odom_drive] [--no-blind] [--swing S]`: the straight shot's
+    pose, N2, N4, and the result logged (`Lined up in N looks: ...`) and in a
+    game log (`approach`). `--show` lowers the club at the backswing side and
+    turns it slowly to 6 cm behind the ball (not 3 cm: N4's tolerance plus the
+    blind move could close a smaller gap) for a tape check, then raises and
+    tucks. `--swing S` swings with N5 plugged in (for the sim and R3; R2 only
+    lines up).
+  - `final_approach.py` (off) is left as it is; N4 replaces it in the game.
+- **Offline test** (done):
+  - `tests/test_approach.py`: each correction (heading first and clamped, the
+    extension, sidesteps either way, translate, done, fail); from 40 random
+    starts up to 20 cm and 15° off (worse than Nav2), with 5 mm measurement
+    noise and moves up to 2 % off, it always converges: the club head ends
+    within 2 cm of the ball and the heading within 0.6°, the base never
+    within 0.45 m of the ball, the extension in range.
+  - In the sim (`tests/test_sim.py`, scenarios `approach` and `arc_box`):
+    lined up with the fake Nav2 and `--show` (no contact with the ball);
+    lined up then `--swing 2.0` (the pre-swing check ok, the ball hit); a box
+    in the follow-through (the swing called off, the ball untouched). The club
+    head ended 0.5 cm from the true ball.
+- **Robot test (R2):** `scripts/run_approach.py` from three different
+  approach angles, with `--show` (tape: the club face level with the middle of
+  the ball and ~6 cm behind it) and `--check`.
+  - **Pass:** lined up every time; the tape agrees within ~1–2 cm.
+  - Also note: whether extensions near 0.10 m keep the club's arc clear of the
+    base (`SWING_EXTENSION_RANGE`), and how many looks it takes.
 
 #### N5. Pre-swing check
 
-- **Build:** `game/preswing.py`.
-  - **Pure part:** `check(ball_in_base, club_head, lidar_points_in_base, arc)`
-    returns `ok` or a list of problems:
-    - the ball was more than 2 cm off at the last camera measurement (at
-      `PRE_IMPACT_AHEAD`), or the blind move's odometry differs from what was
-      commanded by more than 1 cm (the camera can't check the ball at the club
-      head);
-    - lidar points are inside the swing arc's area, i.e. the disc swept by the
-      club from backswing to follow-through around the wrist, plus margin.
-  - **ROS part:** gathers the measurements (P2 `measure_ball` before the blind
-    move, odometry, the latest scan), and re-measures the pin if it is in
-    view. The lidar (17 cm up) doesn't see the ball, so it can't check it.
-- **Offline test:** unit tests.
-- **Robot test (R2):** inside `run_approach.py --check`. Put a box in the swing
-  arc: refused. Move the ball 5 cm before the blind move: refused. Clear: ok.
+- **Built** (branch `gp-n2-n4-n5-approach`): `game/preswing.py`.
+  - The camera can't see the ball at the club head, so `check(result,
+    club_model, lidar_points_base, from_yaw, to_yaw, club_yaw)` (pure) returns
+    the problems ([] = go):
+    - the ball was more than 2 cm off at N4's last look;
+    - the blind move's odometry differs from what was asked by more than 1 cm;
+    - no scan;
+    - lidar returns in the area the club sweeps: from the wrist yaw axis,
+      within the club's reach + 0.1 m (but not within 0.1 m: the arm), between
+      the backswing and follow-through angles ± 15°; returns within 10° of the
+      club's angle now (the lowered club itself) are ignored. The lidar (17 cm)
+      sees every obstacle but not the ball.
+  - `make_check(node, result)`: the function for `swing.swing(check=...)`,
+    which calls it with the club lowered at the backswing. It reads
+    `/scan_filtered` in `base_link`, logs the problems, and returns False to
+    call the swing off.
+- **Offline test** (done): `tests/test_approach.py` (all fine; the ball off; a
+  bad blind move; no scan; not lined up; a box in the follow-through; beyond
+  the reach or past the follow-through; the lowered club ignored;
+  `make_check`); the sim's `arc_box` run.
+- **Robot test (R2):** `run_approach.py --check`. Put a box in the swing arc:
+  refused. Clear: ok. (Moving the ball can't be caught after the blind move:
+  the camera can't see it there.)
 
 #### N6. Localization re-check between strokes
 
@@ -1464,8 +1493,7 @@ if you change them.
     nominal extension; facing the direction minus M4's bias, ~28° right of it,
     with the ball ~0.75 m to the right) is free for the footprint (radius 0.27 m + margin), the
     staging pose is free, the pre-impact pose (N4, 0.2 m back) is free, and
-    the swing arc is free. Fix `shot.shot_pose` to allow for the bias too (it
-    still faces the target).
+    the swing arc is free. (`shot.shot_pose` allows for the bias since N2.)
   - `playable(world, ball)`: at least one direction, out of K evenly spaced (for
     example 36), has `stance_ok` and isn't pointing straight into a wall.
   - `distance_field(world, target)`: the shortest ball-path distance from every
@@ -1657,7 +1685,7 @@ distance model), and `R2_Testing.md`.
 | 2 | `run_swing.py --speed S` for 0.5, 1, 2, 3 and default, and the top speed, with the fixed club (rows 5, 6) | M1 |
 | 3 | `calibrate_swing.py --speeds 0.6 0.8 1 1.5 2 2.5 --repeats 3` with the fixed club. Add slow speeds: 1.0 rad/s already rolls 1.1 m, and short putts near the pin need less. Measure a few rest points with a tape to check the tracker and the deceleration (row 23). Afterwards: the power-law fit, and the tracks' jumps against `Track.head` (head speed) in the game logs | M4, P4 |
 | 4 | test room: `go_to_goal.py` round a box (N1) | N1 |
-| 5 | `run_approach.py` from three angles, with `--show` and `--check` (the blind last move is measured with a tape) | N2, N4, N5 |
+| 5 | `run_approach.py` from three angles, with `--show` (tape: club face level with the ball, ~6 cm behind) and `--check` (with and without a box in the swing arc); with `test_room_driver: nav2` too if N1 worked | N2, N4, N5 |
 | 6 | `run_search.py --hint` (near, far, behind a box) | P6, N3 |
 | 7 | `run_hit_check.py` with hand-rolled balls | P5 |
 | 8 | If time: `run_target_detection.py` spread and a white box near the pin (rows 19, 20); `MIN_WRIST_PITCH` (row 3); `run_obstacle_map.py` on the course with the map | P3, M2, F2 |
@@ -1805,3 +1833,10 @@ Note strokes per game and every help request, with its cause.
 - 2026-12-05: N1 (branch `gp-n1-test-room-nav2`): `use_map:=false` for the
   navigation launch (map = odom, rolling global costmap, no AMCL or keepout);
   `test_room_driver` in `course.yaml` (default `odom_drive`).
+- 2026-12-05: N2, N4, N5 (branch `gp-n2-n4-n5-approach`): the shot pose turns
+  for the swing's 28° bias; the staging drive (Nav2 with the ball marked, or
+  odometry); the precise approach (`navigation/approach.py`: heading,
+  extension or sidestep, along, then the blind 20 cm); the pre-swing check
+  (`game/preswing.py`: last look, blind-move odometry, lidar in the swing
+  arc); `swing(extension=)`; `run_approach.py`; sim scenarios `approach` and
+  `arc_box`.

@@ -150,6 +150,7 @@ plans round a box in the test room.
 | `src/mini_golf/navigation/ball_obstacle.py` | Publishes the ball on `/ball_obstacle` for the costmaps |
 | `src/mini_golf/navigation/localization.py` | The localization check |
 | `src/mini_golf/navigation/odom_drive.py` | Test mode: drive on wheel odometry, around the ball |
+| `src/mini_golf/navigation/approach.py` | The precise approach (N4): `plan_correction()` (no ROS, unit tested) picks the next small move from the ball in `base_link`; `align()` measures and moves (position-mode base moves and the arm extension) until the ball is 20 cm in front of the club head, then makes the blind 20 cm forward. Tolerances at the top |
 | `src/mini_golf/navigation/viewpoint.py` | `choose_viewpoint()`: where to stand to look for a ball that went out of sight (free for the base, reachable, 1–2.5 m away, clear line of sight on the obstacle map). No ROS, unit tested (`tests/test_viewpoint.py`); used by the search from a hint (P6 in `PLAN.md`) |
 | `scripts/go_to_goal.py` | Command line tool |
 | `scripts/check_localization.py` | Command line localization check |

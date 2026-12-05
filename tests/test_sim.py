@@ -108,3 +108,33 @@ def test_fake_nav2_driving_through_an_unmarked_ball_is_caught():
     code, out = sim_run('--speed', '5', '--ball', '1.2', '-0.4', 'go_to_goal.py', '2.4', '-0.8', '0.0')
     assert code == 0, out[-2000:]
     assert "base touched ball" in out, out[-1000:]
+
+
+
+APPROACH = ('run_approach.py', '--ball', '1.5', '-1.0', '--target', '3.5', '0.0')
+
+
+def _events(out):
+    return out.rsplit('events', 1)[-1]
+
+
+def test_approach_lines_up_with_nav2_and_show_never_touches_the_ball():
+    code, out = sim_run('--speed', '5', '--scenario', 'approach', *APPROACH, '--driver', 'nav2', '--show',
+                        timeout=400)
+    assert code == 0, out[-2000:]
+    assert 'Lined up in' in out, out[-2000:]
+    assert 'hit' not in _events(out) and 'base touched ball' not in out, out[-500:]
+
+
+def test_approach_then_swing_hits_the_ball():
+    code, out = sim_run('--speed', '5', '--scenario', 'approach', *APPROACH, '--check', '--swing', '2.0',
+                        timeout=400)
+    assert code == 0, out[-2000:]
+    assert 'pre-swing check: ok' in out and 'Swing: swung' in out, out[-2000:]
+    assert "'hit'" in _events(out), out[-500:]
+
+
+def test_box_in_the_swing_arc_calls_the_swing_off():
+    code, out = sim_run('--speed', '5', '--scenario', 'arc_box', *APPROACH, '--swing', '2.0', timeout=400)
+    assert 'swing arc' in out and 'called off by the pre-swing check' in out, out[-2000:]
+    assert 'hit' not in _events(out), out[-500:]

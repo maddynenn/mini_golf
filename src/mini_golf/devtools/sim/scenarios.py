@@ -19,6 +19,10 @@ SCENARIOS = {
     'boxes': dict(ball=(1.2, -0.4), pin=(3.5, 0.0), boxes=[(2.0, 0.6, 0.2, 0.4), (3.2, -0.8, 0.25, 0.5)]),
     # The ball touching the pin.
     'pin_touch': dict(ball=(1.5, -TOUCH), pin=(1.5, 0.0)),
+    # run_approach.py --ball 1.5 -1.0 --target 3.5 0.0: the ball ahead to the right.
+    'approach': dict(ball=(1.5, -1.0), pin=(3.5, 0.0)),
+    # The same, with a box where the club's follow-through goes (the pre-swing check refuses).
+    'arc_box': dict(ball=(1.5, -1.0), pin=(3.5, 0.0), boxes=[(1.85, -0.85, 0.06, 0.3)]),
     # run_hit_check.py: the pin 2 m ahead; the person rolls the ball from 1 m short
     # of it: straight at it, then 6 cm past its edge, then well past it, then too slow.
     'hit_check': dict(ball=None, pin=(2.0, 0.0),
