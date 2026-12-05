@@ -250,7 +250,7 @@ Update this table as work progresses.
 |---|---|---|---|---|
 | F1 | Rename hole to target; world-frame helper; pin description in config | Code ready | | Branch `gp-f1-target-rename`. Nothing new to test on the robot; `set_target.py` and `play.py` get exercised in later sessions. Pin values measured in R1 (8.6 cm at ball height) |
 | F2 | Obstacle world model (map + remembered lidar) | Robot-tested | 2026-12-03 | Test room only: walls and boxes roughly where they are. Error not measured; not yet run with the map (course) |
-| F3 | Offline game simulator | Partial | n/a | Basics done (branch `gp-f3-sim-basics`): `sim_run.py` runs the R1 scripts. Pin profile updated to R1's measurements. Still to do: fake Nav2/AMCL, robot body in the image (R1's white-square false ball), `sim_game.py` |
+| F3 | Offline game simulator | Partial | n/a | Basics done (branch `gp-f3-sim-basics`): `sim_run.py` runs the R1 scripts. Pin profile updated to R1's measurements. The arm, gripper, club and the wrist label (R1's false ball) are in the picture and the arm links in the fake TF (`gp-p2-robot-body-mask`). Still to do: fake Nav2/AMCL, `sim_game.py`, R1-like shots (longer, curving left) |
 | F4 | Asking for help (log + key press) | Robot-tested | 2026-12-03 | Prompts used throughout R1's scripts; no errors |
 | F5 | Game log (per-stroke record) | Robot-tested | 2026-12-03 | Logged R1's tracks and calibration runs (`r1_output_20261203.tgz` on branch `r1-results`) |
 | M1 | Swing speed control | Robot-tested | 2026-12-03 | Speed at impact within 1–3 % of the asked speed from 1.0 to 2.5 rad/s; the club doesn't slip. **Not measured:** 0.5, 3.0 and default speeds, and the top speed (`MAX_DOWNSWING_SPEED` stays 3.0): R2 |
@@ -258,7 +258,7 @@ Update this table as work progresses.
 | M3 | Club head position vs arm extension (+ measuring script) | Robot-tested | 2026-12-03 | `config/club.yaml`: slope ≈ −1; at 0.2 m the head is 0.747 m right (hand formula said 0.954); face angle ~0. The ball is placed 20 cm ahead (`--ahead`), as the impact spot is hidden from the camera |
 | M4 | Swing calibration: speed to roll distance, direction scatter | Needs work | 2026-12-03 | 10-shot carpet calibration in use: distance = 1.13·speed^0.99, bias +28.5° ± 3.8°, scatter 14 %. The distance model is fixed (branch `gp-m4-distance-model`: k·speed^p replaces K·speed², which left 52 %). Still: deceleration 0.10 m/s² looks too low; re-calibrate in R2 after the club fix |
 | P1 | Head control: look at a point, follow without blocking | Robot-tested | 2026-12-03 | Picture upright; look-at lands on the ball; follow kept up with every robot-hit speed. **Not measured:** the angle error. The club's impact spot can't be seen at all |
-| P2 | Ball detection rework (3D points, near the pin, fast mode) | Needs work | 2026-12-03 | Fairly accurate in open floor; lost only behind obstacles or against bright white things. **A ball touching the pin was never identified**, and **a white square on the robot was taken for the ball**. Not measured: error, spread, range |
+| P2 | Ball detection rework (3D points, near the pin, fast mode) | Code ready (R1 fix) | 2026-12-03 | Fairly accurate in open floor; lost only behind obstacles or against bright white things. **A ball touching the pin was never identified**. The white square on the robot taken for the ball is fixed offline (branch `gp-p2-robot-body-mask`: the robot-body mask); check it in R2 (`debug_body.png`). Not measured: error, spread, range |
 | P3 | Pin detection and fusion with the set position | Robot-tested | 2026-12-03 | Always found within 3.5 m. **Not tested:** reading spread, a white box near the pin, push sensitivity (not needed: the pin doesn't move) |
 | P4 | Ball tracking after the swing | Needs work | 2026-12-03 | Kept up with every speed; behind a box gives `LOST` with a sensible predicted rest. Problems: locked onto the robot's white square (P2), points jump 10–40 cm while rolling, first sighting 0.6–1.4 m out. **Not measured:** stop-point error |
 | P5 | Hit judgement | Not started | | Needs P3, P4. Redesigned after R1: no pin-moved check; judge from the track and a search afterwards |
@@ -979,11 +979,43 @@ if you change them.
   - **A white square on the robot was taken for the ball**, which made the
     tracker lose shots (P4, M4).
 - **Follow-ups (before R2):**
-  1. **Robot-body mask:** ignore detections on the robot itself, by position
-     (inside the base footprint plus margin, or on the arm and club,
-     from TF) and, if needed, a fixed image mask for the head pose. Find where the
-     square is from R1's pictures or in R2. Unit-test it, and add the robot's
-     body to the F3 camera.
+  1. **Done (branch `gp-p2-robot-body-mask`): the robot-body mask.**
+     - What R1 showed: `debug_color.png` has a white label on the wrist (the
+       URDF has ArUco markers there: `link_aruco_top_wrist`,
+       `link_aruco_inner_wrist`). The false track points lay on the floor
+       beyond the arm and club, so the label's colour pixels picked up the
+       floor's depth (the depth and colour sensors are offset) and passed the
+       "ball-sized and on the floor" checks. A check on where a detection
+       lands can't catch that, so the mask works in the image.
+     - `perception/robot_body.py` (pure): the body as capsules in `base_link`
+       — the arm, wrist, gripper and the ArUco markers from TF (the real
+       links, so whatever the wrist pitch is), and the club from the measured
+       club model turned by the wrist yaw — projected into the colour image
+       (`body_mask`). Generous radii (5–7 cm, club head 6 cm, plus 3 px).
+     - `ball_detector.detect_ball(..., body=True)` (the default,
+       `ROBOT_BODY_MASK`) clears those pixels before looking for blobs, and
+       rejects a detection under the base (within 0.22 m of `base_link`). Arm
+       frames TF doesn't have are skipped (and not asked for again). It adds
+       about 1.6 ms per frame.
+     - `save_debug_images` (so `run_detection.py`) also writes
+       `debug_body.png`, the picture with the mask tinted red, to check on the
+       robot.
+     - The simulator draws the arm, gripper and club (dark, hiding what's
+       behind) and a white wrist label whose depth shows what is behind the
+       arm. Without the mask the sim reproduces R1: the label is a ball on the
+       floor ~0.65 m right of the robot, and calibration placement never
+       settles; with it, calibration, tracking, `measure_club` and a ball
+       touching the pin all work.
+     - Tests (`tests/test_robot_body.py`): club head geometry, capsules,
+       projection, the base check; in the sim picture, the label is a false
+       ball without the mask and ignored with it, a real ball is still found,
+       and a ball 20 cm in front of the club isn't masked.
+     - **R2:** look at `debug_body.png` with the club lowered and adjust
+       `robot_body.PARTS` radii if needed.
+     - Note: R1's heights only fit if the gripper points down; the URDF's level
+       gripper would put its tip 11 cm above the lift value, not 6 cm below.
+       Nothing commands the wrist pitch, so the mask takes the gripper from TF
+       rather than assuming either.
   2. Retry the ball touching the pin in R2 with the new pin width; if it is
      still never found, drop it from the R2 checks.
 
@@ -1121,7 +1153,7 @@ if you change them.
     robot's white square (P2). Detections jump 10–40 cm between frames while the
     ball rolls (it settles once the ball stops). The first sighting is 0.6–1.4 m
     from the start (the blind spot while the downswing finishes).
-- **Follow-ups (before R2):** the robot-body mask (P2); look at why rolling
+- **Follow-ups (before R2):** the robot-body mask (P2, done); look at why rolling
   detections jump (TF timing while the head moves, or depth at the ball's edge)
   using R1's track CSVs; keep `DECEL` at 0.4 (M4 follow-up 2).
 
@@ -1670,3 +1702,7 @@ Note strokes per game and every help request, with its cause.
 - 2026-12-05: M4 follow-up (branch `gp-m4-distance-model`): distance =
   k·speed^p, fitted on the logs (R1: 1.13·speed^0.99, scatter 14 % instead of
   52 %); `calibrate_swing.py --skip`; the calibration refit.
+- 2026-12-05: P2 follow-up (branch `gp-p2-robot-body-mask`): the robot-body
+  mask (`perception/robot_body.py`, `detect_ball(body=True)`,
+  `debug_body.png`); the simulator draws the arm, gripper, club and the wrist
+  label and reproduces R1's false ball without the mask.

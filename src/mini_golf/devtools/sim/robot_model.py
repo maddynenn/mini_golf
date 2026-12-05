@@ -61,3 +61,43 @@ def head_frames(pan, tilt):
     tilt_link = pan_link @ HEAD_TILT_FIXED @ rot_z(tilt)
     return {'link_head_pan': pan_link, 'link_head_tilt': tilt_link,
             'camera_color_optical_frame': tilt_link @ CAMERA_FIXED}
+
+
+# --- The arm, wrist and gripper, for TF and the camera picture ---
+# Positions (base_link) from the URDF's forward kinematics (stretch_description,
+# SE3 dw3 wrist, sg3 gripper) at wrist yaw 0, as offsets from the joint values.
+# The gripper is taken as pointing down, which is what R1's measured heights
+# say (the tip 6 cm below the joint_lift value; with the URDF's level gripper
+# it would be 11 cm above). The ArUco markers are black and white squares: R1's
+# false ball was a white square on the wrist.
+ARM_X = -0.104                  # m, the arm's line (link_lift, link_arm_l0)
+LIFT_Y = 0.135                  # m, link_lift (the mast end of the arm)
+ARM_END_Y = -0.145              # m, link_arm_l0 at extension 0 (minus the extension)
+ARM_Z = 0.195                   # m above the joint_lift value
+WRIST_X, WRIST_Z = -0.021, 0.164   # link_wrist_yaw
+GRIPPER_BODY_DROP = 0.06        # m, link_gripper_s3_body below the wrist yaw joint
+MARKERS = {'link_aruco_top_wrist': (-0.057, 0.0, 0.224),     # (x, y from the arm end, z above lift)
+           'link_aruco_inner_wrist': (-0.057, 0.027, 0.183)}
+BASE_MARKERS = {'link_aruco_right_base': (-0.002, -0.130, 0.160),
+                'link_aruco_left_base': (-0.005, 0.130, 0.160)}
+
+
+def arm_frames(joints, gripper_tip_above_lift):
+    """{frame: 4x4 base_link -> frame} (positions only) for the arm links the
+    ball detector's robot-body mask uses, from the joint positions."""
+    lift, ext = joints['joint_lift'], joints['wrist_extension']
+    end_y = ARM_END_Y - ext
+    pts = {'link_lift': (ARM_X, LIFT_Y, lift + ARM_Z),
+           'link_arm_l0': (ARM_X, end_y, lift + ARM_Z),
+           'link_wrist_yaw': (WRIST_X, end_y, lift + WRIST_Z),
+           'link_gripper_s3_body': (WRIST_X, end_y, lift + WRIST_Z - GRIPPER_BODY_DROP),
+           'link_grasp_center': (WRIST_X, end_y, lift + gripper_tip_above_lift + 0.02)}
+    for name, (x, dy, z) in MARKERS.items():
+        pts[name] = (x, end_y + dy, lift + z)
+    pts.update(BASE_MARKERS)
+    out = {}
+    for name, p in pts.items():
+        m = np.eye(4)
+        m[:3, 3] = p
+        out[name] = m
+    return out

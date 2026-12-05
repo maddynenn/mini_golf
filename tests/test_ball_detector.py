@@ -156,7 +156,9 @@ def test_excluding_the_pin_finds_the_ball_touching_it():
     shape = SimpleNamespace(height=0.381, base_diameter=0.052, diameter_at_ball_height=0.07,
                             max_diameter=0.121)
     pin = detection.pin_exclusion(px, py, shape)
-    d = detection.detect_ball(make_node(bgr, depth), exclude=[pin])
+    # body=False: this camera hangs over the ball with no robot under it (the
+    # robot-body checks would put the ball under the base)
+    d = detection.detect_ball(make_node(bgr, depth), exclude=[pin], body=False)
     assert d is not None and (d.x, d.y) == pytest.approx((0.0, 0.0), abs=0.01)
 
 

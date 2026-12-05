@@ -2,14 +2,16 @@
 
     setup(node)              subscribe to the camera, tilt the head down
     find_ball(node)          ball (x, y) in FLOOR_FRAME from the latest frames, or None
-    detect_ball(node, frame=, roi=, exclude=, quiet=)
+    detect_ball(node, frame=, roi=, exclude=, quiet=, body=)
                              the same as a Detection (position, pixel, size, depth),
                              in any frame (e.g. base_link), optionally only inside a
-                             region of the image and ignoring the pin's pixels
+                             region of the image and ignoring the pin's pixels; the
+                             robot's own body is ignored (perception/robot_body.py)
     measure_ball(node, frame, n)   median and spread over n fresh frames (still ball)
     project(node, point, frame)    the colour-image pixel where a 3D point appears
     pin_exclusion(x, y, shape)     an Exclusion for the target, for exclude=
-    save_debug_images(node)  write the current frame + white mask to output/debug/
+    save_debug_images(node)  write the current frame, white mask and robot-body mask
+                             to output/debug/
     upright_picture(node)    the current frame turned upright (for logs)
 
 Uses the head D435i camera (same topic names in sim and on the real robot):
@@ -48,6 +50,7 @@ import cv2
 from tf2_geometry_msgs import do_transform_point
 
 from mini_golf import paths
+from mini_golf.perception import robot_body
 
 # --- Frames / topics ---
 # The ball is reported in the map frame, the same frame Nav2 goals use
@@ -98,6 +101,11 @@ SIZE_RATIO_MAX = 2.0
 MIN_BALL_HEIGHT = -0.08    # m
 MAX_BALL_HEIGHT = 0.12     # m
 DEPTH_PATCH = 5            # NxN patch for a robust (median) depth reading
+# Ignore the robot's own arm, wrist, gripper, markers and club in the image, and
+# detections under the base (perception/robot_body.py). R1: a white square on
+# the wrist was taken for the ball.
+ROBOT_BODY_MASK = True
+BODY_TF_TIMEOUT = 0.05     # s per arm-frame lookup; frames TF doesn't have are then skipped
 
 _bridge = CvBridge()
 
@@ -178,14 +186,14 @@ def step_exclusion(x, y, low_radius, high_radius, split=2 * BALL_RADIUS + 0.01):
                      (low_radius, low_radius, high_radius, high_radius))
 
 
-def find_ball(node, frame=None, roi=None, exclude=(), quiet=False):
+def find_ball(node, frame=None, roi=None, exclude=(), quiet=False, body=ROBOT_BODY_MASK):
     """Return the white golf ball's (x, y) in frame (default FLOOR_FRAME), or None
     if not seen. See detect_ball() for the options."""
-    d = detect_ball(node, frame, roi, exclude, quiet)
+    d = detect_ball(node, frame, roi, exclude, quiet, body)
     return None if d is None else (d.x, d.y)
 
 
-def detect_ball(node, frame=None, roi=None, exclude=(), quiet=False):
+def detect_ball(node, frame=None, roi=None, exclude=(), quiet=False, body=ROBOT_BODY_MASK):
     """The best golf-ball candidate in the latest frames, as a Detection, or None.
 
     frame: frame to report in (default FLOOR_FRAME); its z = 0 must be the floor
@@ -193,6 +201,8 @@ def detect_ball(node, frame=None, roi=None, exclude=(), quiet=False):
     roi: (u0, v0, u1, v1) in raw colour-image pixels: only look inside it.
     exclude: Exclusion()s (e.g. the pin) whose white pixels aren't ball.
     quiet: don't log every rejected blob (for running on every frame).
+    body: ignore the robot's own body (robot_body_mask()) and detections under
+        the base.
     """
     frame = FLOOR_FRAME if frame is None else frame
     info_log = (lambda *a: None) if quiet else node.get_logger().info
@@ -220,6 +230,11 @@ def detect_ball(node, frame=None, roi=None, exclude=(), quiet=False):
         if tf is None:
             return None
         mask = _remove_excluded(mask, depth, info, sx, sy, transform_matrix(tf), exclude)
+    if body:
+        body_px = robot_body_mask(node, camera_frame, depth_msg.header.stamp, info, sx, sy,
+                                  mask.shape[1], mask.shape[0])
+        if body_px is not None:
+            mask[body_px > 0] = 0
     for u, v, radius_px in _find_ball_blobs(node, bgr, mask, quiet):
         # The blob pixel is in the colour image; sample depth at the matching
         # pixel (scaled in case depth and colour differ in resolution). Shrink
@@ -249,11 +264,49 @@ def detect_ball(node, frame=None, roi=None, exclude=(), quiet=False):
         if not MIN_BALL_HEIGHT <= height <= MAX_BALL_HEIGHT:
             info_log(f'find_ball: blob at ({u}, {v}) is {height:.2f} m above the floor, not a ball')
             continue
+        if body:
+            in_base = point_floor if frame == 'base_link' else _to_floor_frame(
+                node, point_cam, camera_frame, 'base_link', depth_msg.header.stamp)
+            if in_base is not None and robot_body.in_base(in_base[0], in_base[1]):
+                info_log(f'find_ball: blob at ({u}, {v}) is under the robot, not a ball')
+                continue
 
         info_log(f'find_ball: ball at ({point_floor[0]:.2f}, {point_floor[1]:.2f}) in {frame}')
         return Detection(point_floor[0], point_floor[1], point_floor[2], u, v, radius_px, z, frame)
 
     return None
+
+
+def robot_body_mask(node, camera_frame, stamp, info, sx, sy, width, height):
+    """uint8 mask (colour-image size, 255 = robot) of the pixels showing the
+    robot's arm, wrist, gripper, markers and club, for the image taken at stamp;
+    None if the joints or TF aren't known. The arm frames come from TF (the
+    latest: the arm is still while the camera looks for the ball); frames TF
+    doesn't have are skipped (and not asked for again)."""
+    from mini_golf.manipulation import arm
+    joints = arm.joint_positions(node)
+    if joints is None:
+        return None
+    try:
+        cam_from_base = transform_matrix(_lookup_at(node, camera_frame, 'base_link', stamp))
+    except Exception:
+        return None
+    missing = node.__dict__.setdefault('body_frames_missing', set())
+    points = {}
+    for f in robot_body.FRAMES:
+        if f in missing:
+            continue
+        try:
+            tf = node.tf2_buffer.lookup_transform('base_link', f, Time(),
+                                                  timeout=Duration(seconds=BODY_TF_TIMEOUT))
+        except Exception:
+            missing.add(f)
+            node.get_logger().warn(f'find_ball: no TF for {f}; the robot-body mask leaves it out')
+            continue
+        tr = tf.transform.translation
+        points[f] = (tr.x, tr.y, tr.z)
+    caps = robot_body.capsules(points, joints)
+    return robot_body.body_mask(caps, cam_from_base, info.k, sx, sy, width, height)
 
 
 def project(node, point, frame):
@@ -342,7 +395,21 @@ def save_debug_images(node):
     upright = cv2.rotate(bgr, cv2.ROTATE_90_CLOCKWISE)
     cv2.imwrite(os.path.join(paths.DEBUG_DIR, 'debug_color.png'), upright)
     cv2.imwrite(os.path.join(paths.DEBUG_DIR, 'debug_mask.png'), white_mask(upright))
-    node.get_logger().info(f'Saved debug_color.png and debug_mask.png to {paths.DEBUG_DIR}')
+    saved = 'debug_color.png and debug_mask.png'
+    depth_msg, info = node.latest_depth, node.depth_info
+    if depth_msg is not None and info is not None:
+        sx, sy = depth_msg.width / bgr.shape[1], depth_msg.height / bgr.shape[0]
+        body = robot_body_mask(node, depth_msg.header.frame_id, depth_msg.header.stamp, info,
+                               sx, sy, bgr.shape[1], bgr.shape[0])
+        if body is not None:
+            # The robot-body mask over the picture (tinted red): check it covers the arm,
+            # wrist, gripper and club, and nothing else.
+            tinted = bgr.copy()
+            tinted[body > 0] = (0.5 * tinted[body > 0] + (0, 0, 127)).astype(np.uint8)
+            cv2.imwrite(os.path.join(paths.DEBUG_DIR, 'debug_body.png'),
+                        cv2.rotate(tinted, cv2.ROTATE_90_CLOCKWISE))
+            saved += ' and debug_body.png'
+    node.get_logger().info(f'Saved {saved} to {paths.DEBUG_DIR}')
 
 
 # --- helpers ---------------------------------------------------------------

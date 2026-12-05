@@ -5,12 +5,20 @@ real one delivers it: a raw 424 x 240 colour image and a matching depth image
 (uint16 mm, 0 = no reading), in the camera_color_optical_frame (which already
 includes the camera being mounted on its side). The floor and walls are ray-cast;
 the ball, the pin and round boxes are drawn with a depth buffer. Colours are
-chosen so only the ball and the pin look white to the detectors.
+chosen so only the ball, the pin and the robot's wrist label look white to the
+detectors.
+
+The robot's own arm, gripper and club (a Body, from the fake node) are drawn
+dark, so they hide what is behind them (as on the robot, where they hide the
+club's impact spot). The white label on the wrist (an ArUco marker on the real
+robot) is drawn in the colour image only: its depth pixels show what is behind
+it, which is how R1's camera took it for a ball on the floor.
 
 lidar_ranges(world) gives the 720 ranges of a full turn of the backwards-facing
 lidar, 17 cm up: walls, round boxes and the pin at that height.
 """
 import math
+from collections import namedtuple
 
 import numpy as np
 
@@ -24,15 +32,22 @@ BOX_BGR = (60, 90, 140)
 WALL_HEIGHT = 2.5
 MIN_DEPTH, MAX_DEPTH = 0.28, 10.0
 DEPTH_NOISE = 0.002            # m at 1 m (grows with distance squared)
+ROBOT_BGR = (40, 40, 45)       # the arm, gripper and club: dark
+LABEL_SIZE = 0.035             # m, the white wrist label's side
 LIDAR_BEAMS = 720
 LIDAR_MAX = 12.0
+
+Body = namedtuple('Body', 'parts labels')
+# parts: [(a, b, radius)] capsules in base_link (m); labels: [((x, y, z), side)]
+# white squares in base_link, facing the camera.
 
 _v, _u = np.mgrid[0:rm.IMAGE_H, 0:rm.IMAGE_W].astype(float)
 _RAYS = np.stack([(_u - rm.CX) / rm.FX, (_v - rm.CY) / rm.FY, np.ones_like(_u)])   # z_cam = 1
 
 
-def render_camera(world, base_to_camera, rng=None):
-    """(bgr uint8 H x W x 3, depth uint16 H x W) of what the camera sees."""
+def render_camera(world, base_to_camera, rng=None, body=None):
+    """(bgr uint8 H x W x 3, depth uint16 H x W) of what the camera sees.
+    body: the robot's arm, gripper, club and wrist label (Body), or None."""
     snap = world.snapshot()
     world_to_base = rm.pose_matrix(*snap['base'])
     cam = world_to_base @ base_to_camera                 # world <- camera
@@ -62,6 +77,13 @@ def render_camera(world, base_to_camera, rng=None):
                                                                pin_radius, 0.381), WHITE_BGR)
     if snap['ball'] is not None:
         _draw_ball(bgr, zbuf, world_to_cam, snap['ball'][:2])
+    if body is not None:
+        cam_from_base = np.linalg.inv(base_to_camera)
+        behind = zbuf.copy()                             # the scene without the robot
+        for a, b, r in body.parts:
+            _draw_capsule(bgr, zbuf, cam_from_base, a, b, r, ROBOT_BGR)
+        for centre, side in body.labels:
+            _draw_label(bgr, zbuf, behind, cam_from_base, centre, side)
 
     depth = zbuf.copy()
     if rng is not None:
@@ -113,13 +135,21 @@ def _draw_points(bgr, zbuf, world_to_cam, pts, colour):
                 bgr[vv[nearer], uu[nearer]] = colour
 
 
-def _draw_ball(bgr, zbuf, world_to_cam, xy):
-    c = world_to_cam @ np.array([xy[0], xy[1], BALL_RADIUS, 1.0])
+def _draw_capsule(bgr, zbuf, cam_from_base, a, b, radius, colour):
+    """A capsule from a to b (base_link), drawn as a row of shaded spheres."""
+    a, b = np.array(a, float), np.array(b, float)
+    n = max(2, int(math.ceil(np.linalg.norm(b - a) / max(0.005, radius / 2))) + 1)
+    for c in a[None, :] + np.linspace(0, 1, n)[:, None] * (b - a)[None, :]:
+        _draw_sphere(bgr, zbuf, cam_from_base @ np.append(c, 1.0), radius, colour)
+
+
+def _draw_sphere(bgr, zbuf, c, radius, colour):
+    """A sphere of radius at c (camera optical frame, homogeneous)."""
     if c[2] <= 0.05:
         return
     u = rm.FX * c[0] / c[2] + rm.CX
     v = rm.FY * c[1] / c[2] + rm.CY
-    r = rm.FX * BALL_RADIUS / c[2]
+    r = rm.FX * radius / c[2]
     u0, u1 = int(max(0, math.floor(u - r - 1))), int(min(rm.IMAGE_W, math.ceil(u + r + 2)))
     v0, v1 = int(max(0, math.floor(v - r - 1))), int(min(rm.IMAGE_H, math.ceil(v + r + 2)))
     if u0 >= u1 or v0 >= v1:
@@ -127,10 +157,35 @@ def _draw_ball(bgr, zbuf, world_to_cam, xy):
     vv, uu = np.mgrid[v0:v1, u0:u1]
     d2 = ((uu - u) ** 2 + (vv - v) ** 2) / max(r * r, 1e-9)
     inside = d2 <= 1.0
-    z = c[2] - BALL_RADIUS * np.sqrt(np.clip(1 - d2, 0, 1))  # sphere's front surface
+    z = c[2] - radius * np.sqrt(np.clip(1 - d2, 0, 1))      # front surface
     nearer = inside & (z < zbuf[v0:v1, u0:u1])
     zbuf[v0:v1, u0:u1][nearer] = z[nearer]
-    bgr[v0:v1, u0:u1][nearer] = WHITE_BGR
+    bgr[v0:v1, u0:u1][nearer] = colour
+
+
+def _draw_label(bgr, zbuf, behind, cam_from_base, centre, side):
+    """A white square facing the camera, where nothing nearer hides it. Its depth
+    pixels show what is behind the robot (behind: the depth without the robot),
+    like the robot's depth camera, which is offset from the colour one and
+    sees past the wrist's edge."""
+    c = cam_from_base @ np.array([centre[0], centre[1], centre[2], 1.0])
+    if c[2] <= 0.05:
+        return
+    u, v = rm.FX * c[0] / c[2] + rm.CX, rm.FY * c[1] / c[2] + rm.CY
+    h = rm.FX * side / 2 / c[2]
+    u0, u1 = int(max(0, round(u - h))), int(min(rm.IMAGE_W, round(u + h) + 1))
+    v0, v1 = int(max(0, round(v - h))), int(min(rm.IMAGE_H, round(v + h) + 1))
+    if u0 >= u1 or v0 >= v1:
+        return
+    region = zbuf[v0:v1, u0:u1]
+    visible = region >= c[2] - 0.03          # in front of what's there (or the arm it's on)
+    bgr[v0:v1, u0:u1][visible] = WHITE_BGR
+    zbuf[v0:v1, u0:u1][visible] = behind[v0:v1, u0:u1][visible]
+
+
+def _draw_ball(bgr, zbuf, world_to_cam, xy):
+    _draw_sphere(bgr, zbuf, world_to_cam @ np.array([xy[0], xy[1], BALL_RADIUS, 1.0]),
+                 BALL_RADIUS, WHITE_BGR)
 
 
 def lidar_ranges(world):

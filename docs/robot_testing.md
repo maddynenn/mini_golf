@@ -226,6 +226,14 @@ at `output/debug/debug_color.png` (what the camera saw) and
 `output/debug/debug_mask.png`: the ball should be a white blob. If it isn't found,
 see the thresholds at the top of `src/mini_golf/perception/ball_detector.py`.
 
+`output/debug/debug_body.png` is the picture with the **robot-body mask** tinted
+red: the detector ignores white pixels there (the arm, wrist, gripper, ArUco
+markers and club; `perception/robot_body.py`). With the club lowered (e.g. after
+`run_swing.py --stop-before-downswing`, or during `measure_club.py`), check that
+the red covers the arm, wrist, gripper and club, and not the floor around the
+ball. If it misses part of the robot, raise that part's radius in
+`robot_body.PARTS`; if it covers too much floor, lower it.
+
 To check accuracy relative to the robot (no localization needed), report in
 `base_link` (x forward, y left, from the middle of the base) and compare with a
 tape measure, with the ball at about 0.5, 1, 2 and 3 m:

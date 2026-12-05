@@ -96,13 +96,16 @@ class FakePublisher:
 
 class FakeTF:
     """lookup_transform between the fake's frames: map = odom (the world),
-    base_link, the head links, the camera optical frames and the laser.
+    base_link, the head links, the camera optical frames, the laser, and the arm
+    links and markers the ball detector's robot-body mask uses (from the joints
+    now; the arm is still while the camera looks).
 
     Like a real TF buffer it answers for a given time: the physics loop records
     the head and base every tick (HISTORY s are kept), and a lookup with a
     non-zero time uses the state nearest to it; Time() = the latest."""
 
     HISTORY = 3.0
+    ARM_FRAMES = set(rm.arm_frames(rm.STOWED, GRIPPER_TIP_ABOVE_LIFT))
 
     def __init__(self, node):
         self.node = node
@@ -133,6 +136,10 @@ class FakeTF:
             return base
         if frame == 'laser':
             return base @ rm.LASER
+        if frame in self.ARM_FRAMES:
+            with self.node.lock:
+                joints = dict(self.node.joints)
+            return base @ rm.arm_frames(joints, GRIPPER_TIP_ABOVE_LIFT)[frame]
         head = rm.head_frames(pan, tilt)
         if frame in ('camera_depth_optical_frame', 'camera_aligned_depth_to_color_frame'):
             frame = 'camera_color_optical_frame'
@@ -311,6 +318,24 @@ class FakeHelloNode(Node):
     def stop(self):
         self._stop.set()
 
+    def body(self):
+        """The robot's arm, gripper and club for the camera picture (sensors.Body),
+        in base_link, from the joints now."""
+        with self.lock:
+            joints = dict(self.joints)
+        frames = rm.arm_frames(joints, GRIPPER_TIP_ABOVE_LIFT)
+        p = {name: tuple(m[:3, 3]) for name, m in frames.items()}
+        e, yaw = joints['wrist_extension'], joints['joint_wrist_yaw']
+        hx, hy = club.club_head_at_impact(e)
+        wx, wy = hx, -(ARM_END_OUT_AT_NO_EXTENSION + e)
+        reach = wy - hy
+        head = (wx + reach * math.sin(yaw), wy - reach * math.cos(yaw),
+                joints['joint_lift'] + GRIPPER_TIP_ABOVE_LIFT - CLUB_DROP + 0.02)
+        parts = [(p['link_lift'], p['link_arm_l0'], 0.04), (p['link_arm_l0'], p['link_wrist_yaw'], 0.04),
+                 (p['link_wrist_yaw'], p['link_grasp_center'], 0.035),
+                 (p['link_grasp_center'], head, 0.012), (head, head, 0.03)]
+        return sensors.Body(parts=parts, labels=[(p['link_aruco_inner_wrist'], sensors.LABEL_SIZE)])
+
     def club_head(self):
         """Club head (x, y) and its velocity in the world, and the club's lowest point (m)."""
         with self.lock:
@@ -393,7 +418,7 @@ class FakeHelloNode(Node):
                 cam = rm.head_frames(self.joints['joint_head_pan'],
                                      self.joints['joint_head_tilt'])['camera_color_optical_frame']
                 stamp = self.get_clock().now().to_msg()      # when the picture is "taken"
-            bgr, depth = sensors.render_camera(self.world, cam, self._rng)
+            bgr, depth = sensors.render_camera(self.world, cam, self._rng, body=self.body())
             color = self._bridge.cv2_to_imgmsg(bgr, 'bgr8')
             dmsg = self._bridge.cv2_to_imgmsg(depth, '16UC1')
             for m in (color, dmsg, info):

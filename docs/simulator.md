@@ -44,7 +44,8 @@ use.
 | Lidar | `/scan_filtered` and `/scan`, 720 beams, 17 cm up, facing backwards. Sees the walls, boxes taller than 17 cm, and the pin |
 | TF | `map` = `odom`, `base_link`, head links, camera optical frames, `laser` |
 | Ball | Rolls with a constant deceleration (0.4 m/s²), bounces off walls, boxes and the pin, keeping 60 % of its speed |
-| Club | Its head (the measured club in `config/club.yaml`, `club.club_head_at_impact`, or the hand measurements without it; turned about the wrist by the wrist yaw) hits the ball if it sweeps through it while the club is low. The robot's body doesn't hide the impact spot in the sim, unlike on the robot |
+| Club | Its head (the measured club in `config/club.yaml`, `club.club_head_at_impact`, or the hand measurements without it; turned about the wrist by the wrist yaw) hits the ball if it sweeps through it while the club is low |
+| Robot body in the picture | The arm, wrist, gripper and club, drawn dark (they hide what's behind them), and a white label on the wrist (an ArUco marker on the robot) whose depth pixels show what's behind the arm. That is R1's false ball: without the detector's robot-body mask the label is taken for a ball on the floor. The arm links and markers are also in the fake TF (`robot_model.arm_frames`; the gripper pointing down, as R1's heights say) |
 | Pin | A bowling pin's profile. A hard hit nudges it 2 cm |
 | The person | Answers prompts: places the ball at the club head ("place the ball..."), takes it away, slides it along the club face, pushes the pin (1, 2, 3 cm then `q`), rolls the ball when the log says "roll the ball now", answers `y` to y/n questions, otherwise presses Enter |
 
@@ -62,9 +63,10 @@ odom origin, facing +x, stowed):
 ## Not simulated yet
 
 Nav2 and AMCL (so not `go_to_goal.py`, `check_localization.py`, `play.py` on
-the real course, or `run_line_up.py` without `--ball`), the robot's own body and
-club in the camera picture, the basket, and anything about how the real
-hardware differs. Those come with the rest of F3 (`PLAN.md`).
+the real course, or `run_line_up.py` without `--ball`), the base and mast in
+the camera picture (only the arm, gripper, club and wrist label are drawn), the
+basket, and anything about how the real hardware differs: the simulated shots
+roll shorter than R1's and don't curve left. Those come with the rest of F3 (`PLAN.md`).
 
 ## Files
 
