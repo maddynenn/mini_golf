@@ -19,6 +19,10 @@ SCENARIOS = {
     'boxes': dict(ball=(1.2, -0.4), pin=(3.5, 0.0), boxes=[(2.0, 0.6, 0.2, 0.4), (3.2, -0.8, 0.25, 0.5)]),
     # The ball touching the pin.
     'pin_touch': dict(ball=(1.5, -TOUCH), pin=(1.5, 0.0)),
+    # run_hit_check.py: the pin 2 m ahead; the person rolls the ball from 1 m short
+    # of it: straight at it, then 6 cm past its edge, then well past it, then too slow.
+    'hit_check': dict(ball=None, pin=(2.0, 0.0),
+                      hand_rolls=[(1.0, 0.0), (1.0, 0.115), (1.0, 0.4), (0.6, 0.0)]),
 }
 
 
@@ -28,4 +32,7 @@ def make(name, **overrides):
         raise KeyError(f'unknown scenario {name!r}; choose from {sorted(SCENARIOS)}')
     kw = dict(SCENARIOS[name])
     kw.update(overrides)
-    return World(**kw)
+    rolls = kw.pop('hand_rolls', None)
+    w = World(**kw)
+    w.hand_rolls = rolls          # the simulated person's hand rolls, in turn (runner.Answerer)
+    return w

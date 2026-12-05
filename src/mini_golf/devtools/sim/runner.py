@@ -57,6 +57,15 @@ class Answerer:
         x, y, a = self.world.snapshot()['base']
         return (x + math.cos(a) * hx - math.sin(a) * hy, y + math.sin(a) * hx + math.cos(a) * hy)
 
+    pin_hits_seen = 0
+
+    def place_near_pin(self, d):
+        """Put the ball d m short of the pin, on the way from the robot."""
+        w = self.world
+        (px, py), (x, y, _) = w.snapshot()['pin'][:2], w.snapshot()['base']
+        L = math.hypot(x - px, y - py) or 1.0
+        w.place_ball(px + (x - px) / L * d, py + (y - py) / L * d)
+
     def place_ahead(self, hx, hy, ahead):
         """Put the ball ahead m in front (+x of the robot) of (hx, hy), with the
         person's placing noise."""
@@ -78,6 +87,11 @@ class Answerer:
                 w.push_pin(d, 0.0)
             else:
                 answer = 'q'
+        elif 'from the pin' in q and 'put the ball' in q and w.snapshot()['pin'] is not None:
+            self.place_near_pin(_m_in(q, 'from the pin') or 1.0)    # run_hit_check.py
+        elif 'really touch the pin' in q:
+            answer = 'y' if w.pin_hits > self.pin_hits_seen else 'n'   # the truth
+            self.pin_hits_seen = w.pin_hits
         elif 'slide the ball straight back' in q:
             x, y, a = w.snapshot()['base']                       # calibrate_swing.py --ahead
             bx, by = w.snapshot()['ball'][:2]
@@ -104,14 +118,29 @@ class Answerer:
         self.node.get_logger().info(f'sim person: answered {answer!r}')
         return answer
 
+    def next_roll(self):
+        """The next hand roll's velocity (robot frame): world.hand_roll, or each
+        of world.hand_rolls in turn (repeating)."""
+        rolls = getattr(self.world, 'hand_rolls', None)
+        if not rolls:
+            return self.world.hand_roll
+        self.rolls_done = getattr(self, 'rolls_done', 0) + 1
+        return rolls[(self.rolls_done - 1) % len(rolls)]
+
     def on_log(self, level, msg):
         if 'roll the ball now' in msg:
             def roll():
                 time.sleep(1.0)
                 x, y, a = self.world.snapshot()['base']
-                vx, vy = self.world.hand_roll
+                vx, vy = self.next_roll()
                 self.world.roll_ball(vx * math.cos(a) - vy * math.sin(a), vx * math.sin(a) + vy * math.cos(a))
             threading.Thread(target=roll, daemon=True).start()
+
+
+def _m_in(text, words):
+    """The distance (m) in a prompt like '~1 m from the pin', or None."""
+    m = re.search(r'(\d+(?:\.\d+)?) m ' + words, text)
+    return float(m.group(1)) if m else None
 
 
 def _cm_in(text, words):

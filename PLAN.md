@@ -261,7 +261,7 @@ Update this table as work progresses.
 | P2 | Ball detection rework (3D points, near the pin, fast mode) | Code ready (R1 fix) | 2026-12-03 | Fairly accurate in open floor; lost only behind obstacles or against bright white things. **A ball touching the pin was never identified**. The white square on the robot taken for the ball is fixed offline (branch `gp-p2-robot-body-mask`: the robot-body mask); check it in R2 (`debug_body.png`). Not measured: error, spread, range |
 | P3 | Pin detection and fusion with the set position | Robot-tested | 2026-12-03 | Always found within 3.5 m. **Not tested:** reading spread, a white box near the pin, push sensitivity (not needed: the pin doesn't move) |
 | P4 | Ball tracking after the swing | Code ready (R1 fixes) | 2026-12-03 | Kept up with every speed; behind a box gives `LOST` with a sensible predicted rest. R1's problems, fixed offline: the robot's white square (P2 mask); jumpy points (branch `gp-p4-track-noise`: image timestamps, less trust while the head turns, head angles logged). First sighting 0.6–1.4 m out (unchanged). **Not measured:** stop-point error |
-| P5 | Hit judgement | Not started | | Needs P3, P4. Redesigned after R1: no pin-moved check; judge from the track and a search afterwards |
+| P5 | Hit judgement | Code ready | | Branch `gp-p5-hit-judgement`: `game/hit.py` (track-based, no pin-moved check), `run_hit_check.py`. Test in R2 |
 | P6 | Ball search from a hint | Not started | | Needs P1 |
 | N1 | Nav2 in the test room (no map, odom frame) | Not started | | Fallback: odom_drive |
 | N2 | Staging pose and rough drive, tuck guard | Not started | | |
@@ -1188,34 +1188,49 @@ if you change them.
   before/after check, and "ball detected at the pin" can't be relied on as the
   evidence (if P2 later identifies it there, use it as extra evidence for a
   hit).
-- **Build:** `game/hit.py`, pure logic.
-  - `judge(track, target, shape, found_after=None)` returns
-    `HIT` / `MISS` / `UNSURE`, with the reason.
-    `found_after` is where the ball was found by a search after the track ended
-    (or None if it wasn't found).
+- **Built** (branch `gp-p5-hit-judgement`): `game/hit.py`.
+  - `judge(track, target, shape, found_after=None)` (pure) returns
+    `Judgement(result, reason, closest)`, result `hit` / `miss` / `unsure`.
+    `found_after` is where a look after the track found the ball (or None).
+  - The track's points are first smoothed (running median of 3), so one of
+    R1's 10–40 cm jumps landing on the pin isn't a hit.
   - **HIT** if any of these:
-    - a track point (or the line between two points) passes within
-      `hit_distance` (pin radius at ball height, 4.3 cm, + ball radius + 1 cm)
-      of the pin;
-    - the ball changes direction sharply within 15 cm of the pin;
-    - the track ends (`lost`) within about 15 cm of the pin while heading
-      towards it, and the search afterwards doesn't find the ball anywhere else
-      (it is most likely touching the pin, where the detector hasn't identified it).
-  - **MISS** if the ball is seen (track or search) at rest away from the pin, and
-    the track never came within `hit_distance`.
-  - **UNSURE** otherwise (for example lost near the pin, then found nearby but
-    not touching).
-  - The ROS wrapper: after the track, if the ball wasn't seen stopping, look
-    around the pin and the predicted rest (P6). On `UNSURE`, ask the person
-    (F4, y/n).
-  - Note the tracker's jumpy rolling points (P4): use the filtered path and a
-    margin, and prefer `UNSURE` over a false `HIT`.
-- **Offline test:** unit tests with recorded (R1's tracks) or synthetic tracks
-  for each case; an F3 run with the ball rolled into the pin.
-- **Robot test (R2):** `scripts/run_hit_check.py`. The robot watches the pin
-  while a person rolls the ball by hand: into the pin, just past it (about 5 cm
-  miss), and well past it. **Pass:** correct answer in most cases; false hits
-  are the worse mistake.
+    - the smoothed path passes within `hit_distance` of the pin's axis (pin
+      radius at ball height 4.3 cm + ball radius 2.1 cm + 1 cm = 7.4 cm);
+    - it turns by more than 35° within 15 cm of the pin (comparing 4 cm
+      either side): a bounce off it;
+    - it was lost within 15 cm of the pin heading into it, and the look
+      afterwards didn't find it anywhere (most likely touching the pin, where
+      the detector didn't pick it out in R1);
+    - it is seen at rest within `hit_distance`.
+  - **MISS** if it is seen at rest (stopped, or found afterwards) more than
+    12 cm beyond touching, and none of the above.
+  - **UNSURE** otherwise, for example stopped just short of the pin, or lost
+    far from it and not found.
+  - `look_after(node, track, target, frame, exclude)`: if the track didn't
+    see the ball stop, look where it should have stopped, where it was last
+    seen, and at the pin (P6's search from a hint will replace this).
+  - `check_hit(node, track, target, shape, frame, exclude, ask=True)`:
+    `look_after` if needed, `judge`, and on `unsure` ask the person (F4, y/n).
+  - `scripts/run_hit_check.py --pin X Y [--rolls N] [--no-ask]`: finds the pin
+    (P3), then per roll: the person puts the ball ~1 m short of the pin and
+    rolls it; it tracks (P4, the pin's pixels excluded), judges, then asks
+    what really happened and keeps score (right, wrong, false hits, unsure).
+    Logged as a game (`hit_check`).
+- **Offline test** (done):
+  - `tests/test_hit.py`: into the pin and back; 5 cm beyond touching; one wild
+    point on the pin (not a hit); a glancing 50° turn; a gentle curve far
+    away; lost at the pin heading in (hit) and the same but found far away
+    (miss); lost heading away and lost far away (unsure); at rest touching or
+    close; R1-like jumpy tracks into and past the pin; stopping just short
+    (unsure); asking the person.
+  - In the sim (`--scenario hit_check`, also in `tests/test_sim.py`): 4 of 4
+    right (straight at the pin, 6 cm past its edge, well past, too slow).
+- **Robot test (R2):** `scripts/run_hit_check.py --pin X Y`. Roll the ball by
+  hand: into the pin, just past it (about 5 cm from its edge), and well past
+  it, several times each. **Pass:** right in most cases, no false hits. Note
+  how often it is unsure, and why (the log has the reason and the closest
+  approach), to tune the distances at the top of `hit.py`.
 
 #### P6. Ball search from a hint
 
@@ -1735,3 +1750,7 @@ Note strokes per game and every help request, with its cause.
   their image's stamp, each detection's noise grows with the head's speed and
   range (also for a new filter's first point), and the head is logged with each
   point (`Track.head`). All three R1 fixes are merged into `golf-planning`.
+- 2026-12-05: P5 (branch `gp-p5-hit-judgement`): `game/hit.py` judges hits from
+  the smoothed track (close pass, a bounce near the pin, or lost at the pin
+  and not found), asks the person when unsure; `run_hit_check.py` and a
+  `hit_check` sim scenario (4 of 4 right).

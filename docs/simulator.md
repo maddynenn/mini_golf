@@ -59,6 +59,7 @@ odom origin, facing +x, stowed):
 | `empty` | No ball (scripts that ask for it to be placed) |
 | `boxes` | `open` plus two round boxes taller than the lidar |
 | `pin_touch` | Ball touching the pin at (1.5, 0) |
+| `hit_check` | Pin at (2, 0), no ball; for `run_hit_check.py --pin 2.0 0.0`: the simulated person puts the ball 1 m short of the pin and rolls it straight at it, 6 cm past its edge, well past it, then too slowly (in turn), and answers truthfully whether it touched |
 
 ## Not simulated yet
 

@@ -92,6 +92,8 @@ def sim_run(*args, timeout=240):
      'from camera+lidar'),
     (('--scenario', 'boxes', 'run_obstacle_map.py', '--seconds', '2', '--no-turn'),
      'cells marked by the lidar'),
+    (('--scenario', 'hit_check', 'run_hit_check.py', '--pin', '2.0', '0.0', '--rolls', '2', '--no-ask'),
+     'Hit check: 2 right, 0 wrong'),
 ])
 def test_scripts_run_against_the_sim(args, expect):
     code, out = sim_run('--speed', '5', *args)

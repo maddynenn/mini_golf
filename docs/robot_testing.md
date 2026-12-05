@@ -318,6 +318,25 @@ Once the robot can line up (C.4), `run_track.py --swing [--speed S]` hits the ba
 and tracks the shot. The club stays down until the ball stops, because the head
 can't move while the arm does.
 
+### 2d. Did the ball hit the pin?
+
+Stand the pin about 2 m in front of the robot and give its position (odom: x
+forward, y left of where the robot started):
+
+```bash
+python3 ~/mini_golf/scripts/run_hit_check.py --pin 2.0 0.0 [--rolls 5] [--no-ask]
+```
+
+It finds the pin (camera and lidar), then for each roll asks you to put the ball
+about 1 m short of the pin, in view, and press Enter. When the log says
+`Tracking: roll the ball now`, roll it at the pin, just past it (about 5 cm from
+its edge) or well past it. It follows the ball, looks for it if it went out of
+sight, and logs `hit check: HIT` / `MISS` / `UNSURE` with the reason (on UNSURE it
+asks you unless `--no-ask`). Then type what really happened (`y` it touched, `n`
+it didn't). The last line is the score: `Hit check: N right, M wrong (K false
+hits), U unsure`. A false hit is the worse mistake (it ends a game early). The
+rules are at the top of `src/mini_golf/game/hit.py`.
+
 ### 3. Searching for the ball
 
 Put the ball somewhere around the robot (not straight ahead).
