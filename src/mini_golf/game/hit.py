@@ -143,23 +143,21 @@ def judge(track, target, shape, found_after=None):
 
 # --- With ROS ---
 
-LOOK_FRAMES = 3             # frames to measure at each place looked at
-
-
 def look_after(node, track, target, frame, exclude=()):
-    """After a track that didn't see the ball stop: look where it should have
-    stopped, where it was last seen, and at the pin, and return where the ball
-    is ((x, y) in frame), or None. (P6's search from a hint will replace this.)"""
-    from mini_golf.perception import ball_detector, head
-    places = [track.predicted_rest, track.last_seen, target]
-    for p in places:
-        head.look_at(node, (p[0], p[1], BALL_RADIUS), frame)
-        m = ball_detector.measure_ball(node, frame=frame, n=LOOK_FRAMES, exclude=exclude)
-        if m is not None:
-            node.get_logger().info(f'hit check: ball found at ({m.x:.2f}, {m.y:.2f}) in {frame}')
-            return (m.x, m.y)
-    node.get_logger().info('hit check: ball not found after the track')
-    return None
+    """After a track that didn't see the ball stop: search for it from the
+    track's hint (perception/ball_search.find_ball_from_hint, P6) without
+    driving or turning the base (the robot watches the pin), including the full
+    head sweep, so "not found" means not found anywhere in view. Returns the
+    ball's (x, y) in frame, or None."""
+    from mini_golf.perception import ball_search
+    r = ball_search.find_ball_from_hint(node, ball_search.hint_from_track(track), frame, exclude,
+                                        drive=False, sweep=True, ask=False, base_turns=0)
+    if r.ball is not None:
+        node.get_logger().info(f'hit check: ball found at ({r.ball[0]:.2f}, {r.ball[1]:.2f}) in '
+                               f'{frame} ({r.how})')
+    else:
+        node.get_logger().info('hit check: ball not found after the track')
+    return r.ball
 
 
 def check_hit(node, track, target, shape, frame, exclude=(), ask=True):

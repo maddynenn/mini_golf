@@ -126,3 +126,14 @@ def test_with_a_grid_from_the_simulated_lidar():
     for f in np.linspace(0, 1, 50):
         x, y = v.x + (point[0] - v.x) * f, v.y + (point[1] - v.y) * f
         assert math.hypot(x - bx, y - by) > br
+
+
+def test_straight_path_only_for_odometry_driving():
+    # a wall between the robot and the far side, with a gap at the top: Nav2 can
+    # go round, odometry can't
+    g = room(boxes=[(1.0, -3.0, 1.1, 1.5)])
+    point = (3.0, 0.0)
+    assert vp.choose_viewpoint(g, point, (0.0, -1.0, 0.0)) is not None
+    v = vp.choose_viewpoint(g, point, (0.0, -1.0, 0.0), straight_path=True)
+    if v is not None:
+        assert g.segment_clear((0.0, -1.0), (v.x, v.y), vp.ROBOT_RADIUS)

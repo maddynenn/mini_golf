@@ -60,6 +60,9 @@ odom origin, facing +x, stowed):
 | `empty` | No ball (scripts that ask for it to be placed) |
 | `boxes` | `open` plus two round boxes taller than the lidar |
 | `pin_touch` | Ball touching the pin at (1.5, 0) |
+| `search_hidden` | Ball at (2.7, 0.05) behind a 60 cm box at (2, 0): `run_search.py --hint 2.7 0.0` must drive to see it |
+| `search_open` | Ball at (2.1, -0.35) in the open: `--hint 2.0 -0.3` finds it at the hint, `--hint 2.0 1.2` by the sweep |
+| `approach`, `arc_box` | Ball at (1.5, -1.0), pin at (3.5, 0); `arc_box` adds a box in the club's follow-through: `run_approach.py --ball 1.5 -1.0 --target 3.5 0.0 [--swing 2.0]` |
 | `hit_check` | Pin at (2, 0), no ball; for `run_hit_check.py --pin 2.0 0.0`: the simulated person puts the ball 1 m short of the pin and rolls it straight at it, 6 cm past its edge, well past it, then too slowly (in turn), and answers truthfully whether it touched |
 
 ## Not simulated yet

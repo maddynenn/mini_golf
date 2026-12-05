@@ -236,7 +236,7 @@ Update this table as work progresses.
 | Give the robot the club (`give_club.py`, added in R1) | `manipulation/startup.py` `hand_over_club` | Done | 2026-12-03 |
 | Arm moves that keep off the basket | `manipulation/arm.py` | Done (`MIN_LIFT` 0.86 measured in R1; `MIN_WRIST_PITCH` still a placeholder) | 2026-12-03 |
 | Ball detection (white, ball-sized, on the floor; rejects robot parts with no depth) | `perception/ball_detector.py` | Done for still frames (extended in P2) | yes |
-| Ball search: head sweep (3 tilts), 3-frame confirmation, one 90° base turn | `perception/ball_search.py` | Partial (no hint, no relocation) | yes |
+| Ball search: head sweep (3 tilts), 3-frame confirmation, base turns | `perception/ball_search.py` | Done; up to 3 base turns (a full circle) and the search from a hint since P6 | yes (one turn) |
 | Where to stand: club head at impact on the ball, facing the target | `game/shot.py`, `CLUB_HEAD_AT_IMPACT` | Partial (turns for the 28° bias since N2; no obstacle check yet, G2) | not checked |
 | Drive to a pose with Nav2, ball marked as an obstacle (course) | `navigation/goal.py`, `navigation/ball_obstacle.py` | Done | yes |
 | Drive on odometry around the ball (test room) | `navigation/odom_drive.py` | Partial (no obstacle avoidance, lidar stop only) | yes |
@@ -263,7 +263,7 @@ Update this table as work progresses.
 | P3 | Pin detection and fusion with the set position | Robot-tested | 2026-12-03 | Always found within 3.5 m. **Not tested:** reading spread, a white box near the pin, push sensitivity (not needed: the pin doesn't move) |
 | P4 | Ball tracking after the swing | Code ready (R1 fixes) | 2026-12-03 | Kept up with every speed; behind a box gives `LOST` with a sensible predicted rest. R1's problems, fixed offline: the robot's white square (P2 mask); jumpy points (branch `gp-p4-track-noise`: image timestamps, less trust while the head turns, head angles logged). First sighting 0.6–1.4 m out (unchanged). **Not measured:** stop-point error |
 | P5 | Hit judgement | Code ready | | Branch `gp-p5-hit-judgement`: `game/hit.py` (track-based, no pin-moved check), `run_hit_check.py`. Test in R2 |
-| P6 | Ball search from a hint | Not started | | Needs P1 |
+| P6 | Ball search from a hint | Code ready | | Branch `gp-p6-search-hint`: `ball_search.find_ball_from_hint`, `run_search.py`; uses N3. Test in R2 |
 | N1 | Nav2 in the test room (no map, odom frame) | Code ready | | Branch `gp-n1-test-room-nav2`: launch `use_map:=false`, `course.yaml test_room_driver`. Test in R2. Fallback: odom_drive (the default) |
 | N2 | Staging pose and rough drive, tuck guard | Code ready | | Branch `gp-n2-n4-n5-approach` (with N4, N5): `shot.staging_pose`, `drive_to_staging`; the shot pose turns for the 28° bias. Test in R2 (`run_approach.py`) |
 | N3 | Viewing-spot selection | Code ready | | Branch `gp-n3-viewpoint`: `navigation/viewpoint.py`. Robot test with P6 (R2) |
@@ -1252,23 +1252,47 @@ if you change them.
 
 #### P6. Ball search from a hint
 
-- **Build:** in `perception/ball_search.py`,
-  `find_ball_from_hint(node, hint)`, where the hint is the predicted rest
-  position, the last-seen point and its uncertainty.
-  1. `look_at` the hint and check a few frames (with P2 confirmation).
-  2. Sweep a small area around it.
-  3. Do the full sweep (existing).
-  4. If still not found and the hint is out of range or blocked from view, go to
-     a viewing spot (N3) and repeat steps 1–3 there.
-  5. Then ask for help (F4).
-
-  Remove `FALLBACK_BALL_DISTANCE` guessing from the game; keep it only for the
-  old one-shot script if wanted. Allow `MAX_BASE_TURNS` = 3 for a full circle.
-- **Offline test:** with F3, the ball hidden behind a box is found after moving
-  to a viewing spot.
-- **Robot test (R2):** `scripts/run_search.py --hint X Y`. Put the ball near the
-  hint, then away from it, then behind a box. **Pass:** found quickly near the
-  hint; found after moving when hidden.
+- **Built** (branch `gp-p6-search-hint`), in `perception/ball_search.py`:
+  - `Hint(rest, last_seen, spread)`; `hint_from_track(track)`: the
+    tracker's predicted rest and last sighting, with a spread of 0.3 m per m
+    the ball rolled out of sight (at least 0.3 m).
+  - `search_points(hint)`: the predicted rest, half way back to the last
+    sighting (if it's further than the spread), then 6 points on a ring of the
+    spread's radius. `visible(robot, point, grid)`: within 3.5 m and a clear
+    line of sight on the obstacle map.
+  - `find_ball_from_hint(node, hint, frame, exclude=(), grid=None, drive=True,
+    sweep=True, ask=True, base_turns=None)` returns `SearchResult(ball, how,
+    looked, drove)`:
+    1. look at each visible search point (3 frames, all must agree; the pin's
+       pixels excluded);
+    2. if **none** was visible and driving is allowed: a viewing spot from N3
+       (straight-line spots only when driving on odometry), drive there (Nav2
+       with the hint marked as the ball, or odometry round it), look again;
+    3. the full sweep (`scan_for_ball`, up to `base_turns` turns);
+    4. ask for help (F4), then sweep once more.
+  - The obstacle map is built from a few lidar scans on the spot
+    (`obstacle_grid`), plus the map's walls on the course.
+  - `scan_for_ball(node, base_turns=None, exclude=())`: `MAX_BASE_TURNS` is now
+    3 (a full circle), and it can leave out the pin's pixels.
+  - P5's `hit.look_after` now uses this search, without driving or turning the
+    base (the robot watches the pin), with the full head sweep.
+  - `FALLBACK_BALL_DISTANCE` stays only in the old one-shot `play.py` (G5
+    rewrites it).
+  - `scripts/run_search.py --hint X Y [--last X Y] [--spread S] [--no-drive]
+    [--no-sweep] [--no-ask] [--driver nav2|odom_drive] [--pin X Y]`; logged as a
+    game (`search`).
+- **Offline test** (done):
+  - `tests/test_ball_search.py`: the hint's spread; the search points' order;
+    visibility by range and line of sight. `tests/test_viewpoint.py`: the
+    straight-path option.
+  - In the sim (also `tests/test_sim.py`): behind a box (`search_hidden`)
+    found from a viewing spot, with Nav2 and with odometry; in the open
+    (`search_open`), found at the hint, or by the sweep when the hint is
+    wrong; no ball at all: help asked, the person puts it in view, found.
+- **Robot test (R2):** `scripts/run_search.py --hint X Y`. Put the ball near
+  the hint (`how: hint`), away from it (`how: sweep`), and behind a box with the
+  hint there (`how: viewpoint`). **Pass:** found quickly near the hint; found
+  after moving when hidden; the drive never touches the box or the ball.
 
 ### N: Navigation
 
@@ -1353,6 +1377,8 @@ if you change them.
   built from the simulated lidar (only the box's near face), the spot sees
   round the real box; under 1 s.
 - **Robot test:** with P6 in R2 (`run_search.py --hint`, behind a box).
+- Since P6: `choose_viewpoint(..., straight_path=True)` only offers spots the
+  base can drive to in a straight line (odometry driving has no planner).
 
 #### N4. Precise camera-based approach
 
@@ -1840,3 +1866,8 @@ Note strokes per game and every help request, with its cause.
   (`game/preswing.py`: last look, blind-move odometry, lidar in the swing
   arc); `swing(extension=)`; `run_approach.py`; sim scenarios `approach` and
   `arc_box`.
+- 2026-12-05: P6 (branch `gp-p6-search-hint`): `find_ball_from_hint` (look at
+  the hint and round it; drive to N3's viewing spot if none of it is in view;
+  sweep; ask for help); `scan_for_ball` turns up to a full circle; P5's look
+  after a lost track uses it; `run_search.py`; sim scenarios `search_hidden`,
+  `search_open`.

@@ -87,6 +87,9 @@ class Answerer:
                 w.push_pin(d, 0.0)
             else:
                 answer = 'q'
+        elif 'ball not found' in q and 'where the robot can see it' in q:
+            x, y, a = w.snapshot()['base']                      # run_search.py's help request
+            w.place_ball(x + 1.5 * math.cos(a) - 0.3 * math.sin(a), y + 1.5 * math.sin(a) + 0.3 * math.cos(a))
         elif 'from the pin' in q and 'put the ball' in q and w.snapshot()['pin'] is not None:
             self.place_near_pin(_m_in(q, 'from the pin') or 1.0)    # run_hit_check.py
         elif 'really touch the pin' in q:

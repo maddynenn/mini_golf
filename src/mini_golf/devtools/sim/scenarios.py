@@ -23,6 +23,10 @@ SCENARIOS = {
     'approach': dict(ball=(1.5, -1.0), pin=(3.5, 0.0)),
     # The same, with a box where the club's follow-through goes (the pre-swing check refuses).
     'arc_box': dict(ball=(1.5, -1.0), pin=(3.5, 0.0), boxes=[(1.85, -0.85, 0.06, 0.3)]),
+    # run_search.py --hint 2.7 0.0: the ball hidden behind a 60 cm tall box (the robot
+    # has to drive to see it), and the same in the open.
+    'search_hidden': dict(ball=(2.7, 0.05), pin=None, boxes=[(2.0, 0.0, 0.3, 0.6)]),
+    'search_open': dict(ball=(2.1, -0.35), pin=None),
     # run_hit_check.py: the pin 2 m ahead; the person rolls the ball from 1 m short
     # of it: straight at it, then 6 cm past its edge, then well past it, then too slow.
     'hit_check': dict(ball=None, pin=(2.0, 0.0),

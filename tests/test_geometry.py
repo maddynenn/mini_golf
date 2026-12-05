@@ -141,14 +141,14 @@ def test_confirm_rejects_flipping_detections(monkeypatch):
     # Same view, the detector alternates between the ball and a false blob 1.9 m away.
     readings = iter([(28.73, 12.01), (27.55, 13.50)])
     monkeypatch.setattr(scan, '_fresh_frames', lambda node: True)
-    monkeypatch.setattr(scan.ball_detector, 'find_ball', lambda node: next(readings))
+    monkeypatch.setattr(scan.ball_detector, 'find_ball', lambda node, **kw: next(readings))
     assert scan._confirm(quiet_node(), (27.55, 13.50)) is None
 
 
 def test_confirm_accepts_steady_detections(monkeypatch):
     readings = iter([(1.01, 2.0), (0.99, 2.0)])
     monkeypatch.setattr(scan, '_fresh_frames', lambda node: True)
-    monkeypatch.setattr(scan.ball_detector, 'find_ball', lambda node: next(readings))
+    monkeypatch.setattr(scan.ball_detector, 'find_ball', lambda node, **kw: next(readings))
     assert scan._confirm(quiet_node(), (1.0, 2.0)) == pytest.approx((1.0, 2.0))
 
 

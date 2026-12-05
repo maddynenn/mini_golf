@@ -138,3 +138,23 @@ def test_box_in_the_swing_arc_calls_the_swing_off():
     code, out = sim_run('--speed', '5', '--scenario', 'arc_box', *APPROACH, '--swing', '2.0', timeout=400)
     assert 'swing arc' in out and 'called off by the pre-swing check' in out, out[-2000:]
     assert 'hit' not in _events(out), out[-500:]
+
+
+
+def test_search_drives_to_see_a_ball_behind_a_box():
+    code, out = sim_run('--speed', '5', '--scenario', 'search_hidden', 'run_search.py', '--hint', '2.7', '0.0',
+                        '--driver', 'nav2', '--no-ask', timeout=400)
+    assert code == 0 and 'how: viewpoint' in out, out[-2000:]
+    assert 'base touched ball' not in out
+
+
+def test_search_away_from_the_hint_falls_back_to_the_sweep():
+    code, out = sim_run('--speed', '5', '--scenario', 'search_open', 'run_search.py', '--hint', '2.0', '1.2',
+                        '--no-ask', timeout=400)
+    assert code == 0 and 'how: sweep' in out, out[-2000:]
+
+
+def test_search_asks_for_help_when_the_ball_is_nowhere():
+    code, out = sim_run('--speed', '5', '--scenario', 'empty', 'run_search.py', '--hint', '2.0', '0.5',
+                        '--no-drive', '--pin', '3.5', '0.0', timeout=600)
+    assert 'HELP NEEDED' in out and 'how: help' in out, out[-2000:]

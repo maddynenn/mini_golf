@@ -74,8 +74,9 @@ def reachable_area(grid, start, radius=None):
     return labels == labels[row, col]
 
 
-def _ok(grid, area, xy, point):
-    """'' if a robot at xy can see point, else why not."""
+def _ok(grid, area, xy, point, straight_from=None):
+    """'' if a robot at xy can see point, else why not. straight_from: also need
+    a straight path for the base from there (odometry driving, no planner)."""
     col, row = grid.to_cell(*xy)
     inside = grid.inside(col, row)
     if inside and not grid.is_free(xy[0], xy[1], clearance()):
@@ -87,6 +88,8 @@ def _ok(grid, area, xy, point):
         return f'{r:.1f} m from the point'
     if not line_of_sight(grid, xy, point):
         return 'no line of sight'
+    if straight_from is not None and not grid.segment_clear(straight_from, xy, ROBOT_RADIUS):
+        return 'no straight path there'
     return ''
 
 
@@ -108,11 +111,12 @@ def candidates(point):
         r += RING_STEP
 
 
-def choose_viewpoint(grid, point, robot_pose, last_seen=None):
+def choose_viewpoint(grid, point, robot_pose, last_seen=None, straight_path=False):
     """The best Viewpoint to look at point ((x, y), world frame) from, for a
     robot at robot_pose ((x, y, yaw)); last_seen: where the ball was last seen
     (a reference). The robot's own pose if it already works. None if no spot
-    works (then ask for help)."""
+    works (then ask for help). straight_path: only spots the base can drive to
+    in a straight line (navigation/odom_drive.py has no planner)."""
     robot_xy = (robot_pose[0], robot_pose[1])
     area = reachable_area(grid, robot_xy)
 
@@ -124,7 +128,7 @@ def choose_viewpoint(grid, point, robot_pose, last_seen=None):
                          'already in view from here')
     best = None
     for xy in candidates(point):
-        if _ok(grid, area, xy, point):
+        if _ok(grid, area, xy, point, robot_xy if straight_path else None):
             continue
         s = score(xy, point, robot_xy, last_seen)
         if best is None or s < best.score:

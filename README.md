@@ -114,7 +114,7 @@ What happens, in order:
 1. **Startup** (about 1 min): home, stow, initial swing position, gripper out,
    claw opens 2 s and closes, arm up to the top, club rotated inside.
 2. **Find the ball**: the head sweeps through 3 tilts at each pan angle. If it finds
-   nothing, the base turns 90° and it sweeps again. Pictures of what it saw are
+   nothing, the base turns 90° and it sweeps again (up to three turns). Pictures of what it saw are
    saved to `output/debug/debug_color.png` and `debug_mask.png`.
 3. **Line up**: drives so it faces the target with the ball about 0.75 m off its
    **right** side, where the club head passes (measured: `config/club.yaml`). It goes around the ball on the way.
@@ -165,6 +165,7 @@ Without the robot:
 | `ros2 launch ~/mini_golf/launch/plan_only.launch.py [use_rviz:=true]` | Nav2 planner only, on the WVH map |
 | `python3 ~/mini_golf/scripts/plan_path.py SX SY SYAW GX GY GYAW [--obstacle X Y R]` | Plan one path (optionally around fake obstacles) and save a picture to `output/planning/`; `--interactive` to click start, goal and obstacles in RViz |
 | `python3 ~/mini_golf/scripts/run_approach.py [--ball X Y] [--target X Y] [--check] [--show]` | Drive to the staging pose and line up precisely for a straight shot (no swing): logs every correction and the final errors; `--check` runs the pre-swing check, `--show` lowers the club to 6 cm behind the ball to measure |
+| `python3 ~/mini_golf/scripts/run_search.py --hint X Y [--last X Y] [--driver nav2] [--no-ask]` | Find the ball starting from where it should be: look there and round it, drive to a viewing spot if it's out of view, then sweep, then ask for help |
 | `python3 ~/mini_golf/scripts/run_hit_check.py --pin X Y [--rolls 5] [--no-ask]` | Roll the ball at the pin by hand; the robot tracks it and judges HIT / MISS / UNSURE (asks you if unsure), then you say what really happened and it keeps score |
 | `python3 ~/mini_golf/scripts/show_game.py [DIR]` | Summarise and draw a run's log from `output/games/` (default: the newest); `run_track.py` and `calibrate_swing.py` write these |
 | `python3 ~/mini_golf/scripts/run_planning_cases.py` | A set of planning cases with PASS/FAIL checks |

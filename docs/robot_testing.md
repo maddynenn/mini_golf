@@ -348,7 +348,26 @@ python3 ~/mini_golf/scripts/run_scan.py
 The head sweeps from the left, across the front and round the right side to the
 back, at three tilts. It stops
 at `scan: ball at (x, y) in map`, then logs `Ball found at ...`. If the ball isn't
-seen anywhere, the base turns 90° and the head sweeps again.
+seen anywhere, the base turns 90° and the head sweeps again, up to three times (a
+full circle).
+
+### 3a. Searching from a hint (P6)
+
+```bash
+python3 ~/mini_golf/scripts/run_search.py --hint X Y [--last X Y] [--driver nav2] [--no-ask]
+```
+
+`--hint` is where the ball should be (as the tracker's predicted rest would be);
+`--last` where it was last seen. It looks at the hint and round it (only what it can
+see from here: within 3.5 m and not behind anything the lidar has seen), then, if
+none of that was in view, drives to a viewing spot (`search: out of view from here;
+driving to (...)`) and looks again, then sweeps, then asks you to put the ball in
+view. It ends with `Found the ball at (...) (how: hint / viewpoint / sweep / help)`.
+Try: the ball near the hint (`how: hint`), the ball well away from the hint (`how:
+sweep`), and the ball behind a box taller than the camera can see over with the hint
+there (`how: viewpoint`). With odometry driving it only picks spots it can drive to
+in a straight line; with `--driver nav2` (and the launch's `use_map:=false` in the
+test room) it can go round things.
 
 ### 4. Lining up
 
