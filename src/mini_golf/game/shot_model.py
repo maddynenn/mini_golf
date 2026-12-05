@@ -10,13 +10,18 @@
                                   scatter; direction is relative to where the robot faces
     fit(shots)                    a ShotModel from measured shots (no ROS)
 
-Model: distance = K * speed^2. The ball leaves at a speed proportional to the
-club head's, which is proportional to the wrist speed, and rolls to a stop with
-a constant deceleration, so it rolls (launch speed)^2 / (2 * decel). The
-deceleration comes from fitting each tracked roll's distance over time.
+Model: distance = k * speed^power. With an ideal hit (launch speed proportional
+to the wrist speed, constant rolling deceleration) power would be 2. On the
+robot it isn't: R1's shots on carpet fit power ~1 (the club stays in contact
+through an arc, and the carpet doesn't slow the ball at a constant rate), and
+k * speed^2 left a 52 % distance scatter against 14 % for the fitted power. So
+fit() fits both k and power (log-log least squares, power kept within
+POWER_RANGE), when the shots cover at least two speeds; with one speed, power
+stays 2. Files without a power (written before) read as power 2.
+The deceleration comes from fitting each tracked roll's distance over time.
 Direction: the mean angle (bias, relative to the robot's heading) and its
 standard deviation. Distance scatter: the standard deviation of
-distance / (K speed^2) - 1.
+distance / (k speed^power) - 1.
 """
 import math
 import os
@@ -34,7 +39,9 @@ Shot = namedtuple('Shot', 'speed start heading rest track')
 
 # Rough defaults, used until the swing is calibrated (calibrate_swing.py).
 DEFAULTS = {'k': 0.5, 'decel': 0.4, 'direction_bias': 0.0, 'direction_sd': math.radians(3.0),
-            'distance_sd': 0.15, 'min_speed': 0.5, 'max_speed': 3.0, 'shots': 0}
+            'distance_sd': 0.15, 'min_speed': 0.5, 'max_speed': 3.0, 'shots': 0, 'power': 2.0}
+POWER_RANGE = (0.5, 3.0)    # the fitted power is kept within this (few or odd shots)
+MIN_SPEED_SPREAD = 0.1      # rad/s, shots must cover this range of speeds to fit the power
 MIN_TRACK_POINTS = 6        # moving points needed to fit a roll's deceleration
 STOP_MARGIN = 0.02          # m, the roll is over once the ball is this close to where it ended
 REST_POINTS = 5             # the last points of a track, averaged for where it ended
@@ -42,8 +49,8 @@ REST_POINTS = 5             # the last points of a track, averaged for where it 
 
 class ShotModel:
     def __init__(self, k, decel, direction_bias, direction_sd, distance_sd, min_speed, max_speed,
-                 shots=0):
-        self.k, self.decel = float(k), float(decel)
+                 shots=0, power=2.0):
+        self.k, self.decel, self.power = float(k), float(decel), float(power)
         self.direction_bias, self.direction_sd = float(direction_bias), float(direction_sd)
         self.distance_sd = float(distance_sd)
         self.min_speed, self.max_speed = float(min_speed), float(max_speed)
@@ -54,12 +61,12 @@ class ShotModel:
         return self.shots > 0
 
     def distance(self, speed):
-        return self.k * speed * speed
+        return self.k * max(speed, 0.0) ** self.power
 
     def speed_for_distance(self, distance):
         """Downswing speed (rad/s) for a roll of distance m, clamped to the
         calibrated range."""
-        s = math.sqrt(max(distance, 0.0) / self.k)
+        s = (max(distance, 0.0) / self.k) ** (1.0 / self.power)
         return min(max(s, self.min_speed), self.max_speed)
 
     @property
@@ -75,7 +82,8 @@ class ShotModel:
         return d, self.direction_bias + rng.normal(0, self.direction_sd)
 
     def as_dict(self):
-        return {'k': self.k, 'decel': self.decel, 'direction_bias': self.direction_bias,
+        return {'k': self.k, 'power': self.power, 'decel': self.decel,
+                'direction_bias': self.direction_bias,
                 'direction_sd': self.direction_sd, 'distance_sd': self.distance_sd,
                 'min_speed': self.min_speed, 'max_speed': self.max_speed, 'shots': self.shots}
 
@@ -118,8 +126,8 @@ def fit(shots, min_speed=None, max_speed=None):
         raise ValueError('no shots where the ball moved')
     sp = np.array([r[0] for r in rows])
     d = np.array([r[1] for r in rows])
-    k = float(np.sum(d * sp ** 2) / np.sum(sp ** 4))     # least squares d = k s^2
-    rel = d / (k * sp ** 2) - 1
+    k, power = fit_distance(sp, d)
+    rel = d / (k * sp ** power) - 1
     angles = np.array([r[2] for r in rows])
     decels = [r[3] for r in rows if r[3] is not None]
     return ShotModel(
@@ -130,7 +138,21 @@ def fit(shots, min_speed=None, max_speed=None):
         distance_sd=float(np.std(rel, ddof=1)) if len(rows) > 1 else DEFAULTS['distance_sd'],
         min_speed=float(min_speed if min_speed is not None else sp.min()),
         max_speed=float(max_speed if max_speed is not None else sp.max()),
-        shots=len(rows))
+        shots=len(rows), power=power)
+
+
+def fit_distance(speeds, distances, power_range=POWER_RANGE):
+    """(k, power) for distance = k * speed^power, by least squares on the logs.
+    With speeds spread less than MIN_SPEED_SPREAD, power is 2 and k is fitted
+    alone. A power outside power_range is clamped and k refitted for it."""
+    sp, d = np.asarray(speeds, float), np.asarray(distances, float)
+    if sp.max() - sp.min() < MIN_SPEED_SPREAD:
+        power = 2.0
+    else:
+        power, _ = np.polyfit(np.log(sp), np.log(d), 1)
+        power = float(min(max(power, power_range[0]), power_range[1]))
+    k = float(np.exp(np.mean(np.log(d) - power * np.log(sp))))   # log fit with the power fixed
+    return k, power
 
 
 def load(path=paths.SWING_CALIBRATION_FILE):
@@ -144,9 +166,10 @@ def load(path=paths.SWING_CALIBRATION_FILE):
 
 def save(model, path=paths.SWING_CALIBRATION_FILE, note=''):
     m = model.as_dict()
-    lines = ['# Swing calibration: roll distance = k * speed^2 (speed = downswing wrist speed, rad/s).',
+    lines = ['# Swing calibration: roll distance = k * speed^power (speed = downswing wrist speed, rad/s).',
              '# Written by scripts/calibrate_swing.py' + (f' ({note})' if note else '') + '.',
-             f'k: {m["k"]:.5f}               # m per (rad/s)^2',
+             f'k: {m["k"]:.5f}               # m per (rad/s)^power',
+             f'power: {m["power"]:.4f}',
              f'decel: {m["decel"]:.5f}            # m/s^2, rolling deceleration on this floor',
              f'direction_bias: {m["direction_bias"]:.5f}  # rad, mean direction relative to the robot\'s heading',
              f'direction_sd: {m["direction_sd"]:.5f}    # rad, its standard deviation',
@@ -180,15 +203,16 @@ def append_shot(path, shot, status, impact_speed=None, track_file=''):
                          for v in vals) + '\n')
 
 
-def read_shots(path, statuses=('stopped',)):
+def read_shots(path, statuses=('stopped',), skip=()):
     """[(Shot, status, impact_speed)] from a CSV written by append_shot, keeping
-    only rows whose status is in statuses."""
+    only rows whose status is in statuses, and leaving out the shots numbered in
+    skip (1 = the first row, counting every row)."""
     out = []
     with open(path) as f:
         header = f.readline().strip().split(',')
-        for line in f:
+        for number, line in enumerate(f, 1):
             row = dict(zip(header, line.rstrip('\n').split(',')))
-            if row['status'] not in statuses:
+            if row['status'] not in statuses or number in skip:
                 continue
             track = []
             if row.get('track_file'):

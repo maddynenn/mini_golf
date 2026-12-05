@@ -256,7 +256,7 @@ Update this table as work progresses.
 | M1 | Swing speed control | Robot-tested | 2026-12-03 | Speed at impact within 1–3 % of the asked speed from 1.0 to 2.5 rad/s; the club doesn't slip. **Not measured:** 0.5, 3.0 and default speeds, and the top speed (`MAX_DOWNSWING_SPEED` stays 3.0): R2 |
 | M2 | Safe club lowering, tuck, "is tucked" guard | Robot-tested | 2026-12-03 | Order correct; club clears ball, base, basket, floor. Measured: swing lift 0.49 (tip 43 cm, club head ~2 cm above carpet), `MIN_LIFT` 0.86 (tip 80 cm), tuck extension could be ~0.17 (kept 0.2). **Not checked:** `MIN_WRIST_PITCH` |
 | M3 | Club head position vs arm extension (+ measuring script) | Robot-tested | 2026-12-03 | `config/club.yaml`: slope ≈ −1; at 0.2 m the head is 0.747 m right (hand formula said 0.954); face angle ~0. The ball is placed 20 cm ahead (`--ahead`), as the impact spot is hidden from the camera |
-| M4 | Swing calibration: speed to roll distance, direction scatter | Needs work | 2026-12-03 | 10-shot carpet calibration in use (K 0.52, bias +28.5° ± 3.8°). **K·speed² fits badly (52 % scatter)**: needs a better distance model. Deceleration 0.10 m/s² looks too low. Re-calibrate in R2 after the club fix |
+| M4 | Swing calibration: speed to roll distance, direction scatter | Needs work | 2026-12-03 | 10-shot carpet calibration in use: distance = 1.13·speed^0.99, bias +28.5° ± 3.8°, scatter 14 %. The distance model is fixed (branch `gp-m4-distance-model`: k·speed^p replaces K·speed², which left 52 %). Still: deceleration 0.10 m/s² looks too low; re-calibrate in R2 after the club fix |
 | P1 | Head control: look at a point, follow without blocking | Robot-tested | 2026-12-03 | Picture upright; look-at lands on the ball; follow kept up with every robot-hit speed. **Not measured:** the angle error. The club's impact spot can't be seen at all |
 | P2 | Ball detection rework (3D points, near the pin, fast mode) | Needs work | 2026-12-03 | Fairly accurate in open floor; lost only behind obstacles or against bright white things. **A ball touching the pin was never identified**, and **a white square on the robot was taken for the ball**. Not measured: error, spread, range |
 | P3 | Pin detection and fusion with the set position | Robot-tested | 2026-12-03 | Always found within 3.5 m. **Not tested:** reading spread, a white box near the pin, push sensitivity (not needed: the pin doesn't move) |
@@ -802,8 +802,8 @@ if you change them.
     At the end it fits and writes `config/swing_calibration.yaml`.
     `--fit-only CSV...` refits saved shots with no robot.
   - The fit, `game/shot_model.fit(shots)`:
-    - roll distance = **K × speed²**, by least squares. Launch speed ∝ wrist
-      speed, and the roll is v0²/(2a);
+    - roll distance = **k × speed^p** (after R1; it was K × speed², from launch
+      speed ∝ wrist speed and a roll of v0²/(2a), which didn't fit the robot);
     - rolling deceleration: the median over tracks of a quadratic fit of
       distance against time, up to the first point within 2 cm of where the
       ball ended;
@@ -855,12 +855,21 @@ if you change them.
     and keeps pushing as it turns forward. It is the same at every speed, so a
     constant bias is fine.
   - **Follow-ups (before R2):**
-    1. A better distance model. distance = K·speed² under-predicts slow shots
-       by about half (1.0 rad/s → 0.52 m predicted, 1.1 m real), which is most of
-       the 52 % scatter. Distance against speed looks closer to a straight
-       line. Fit `a + b·speed` (or a power law, or interpolate between the
-       measured speeds) in `shot_model.fit`, keep K·speed² readable for old
-       files, refit R1's shots, and compare the scatter.
+    1. **Done (branch `gp-m4-distance-model`):** a better distance model.
+       K·speed² under-predicted slow shots by about half (1.0 rad/s → 0.52 m
+       predicted, 1.1 m real), which was most of the 52 % scatter. Compared on
+       R1's 10 shots: K·speed² 52 %, `a + b·speed` 15 %, **k·speed^p 14 %**.
+       The power law is used: it gives zero distance at zero speed, is easy to
+       invert, and K·speed² is its p = 2 case.
+       - `shot_model.fit_distance` fits k and p on the logs; p is kept within
+         0.5–3, and stays 2 if the shots cover only one speed.
+       - `ShotModel` has a `power` (files without one read as 2), and
+         `config/swing_calibration.yaml` is refit with it: **1.13·speed^0.99**,
+         scatter 14 %.
+       - `calibrate_swing.py --fit-only CSV --skip 8 12` leaves out bad shots,
+         so the refit can be repeated.
+       - Tests: power recovered from synthetic shots, one speed keeps p = 2,
+         clamping, old files, skipping.
     2. Treat the deceleration (0.10 m/s²) as doubtful: the tracks are noisy and
        carpet should be higher. Leave `tracker.DECEL` at 0.4 until R2 measures
        it again (G1 and the tracker's predicted rest depend on it).
@@ -1576,8 +1585,9 @@ Note strokes per game and every help request, with its cause.
   is ±3.8°, and the ball leaves ~28° left of the heading. The planner (G3)
   should prefer getting close first, and the 28° must be allowed for in every
   stance (G2, N4). If the club changes, the bias changes: re-calibrate.
-- **Distance model.** K·speed² fits R1's shots badly (52 % scatter). Until the
-  model is fixed (M4 follow-up) the planner can't choose a strength well.
+- **Distance model.** K·speed² fitted R1's shots badly (52 % scatter); the
+  power law k·speed^p brings it to 14 %. That is still about ±40 cm at 2.8 m,
+  so long shots stay rough.
 - **The impact spot is hidden from the camera.** The last ~20 cm of the
   approach is blind (odometry only), and the pre-swing check can't see the ball
   at the club (N4, N5).
@@ -1636,7 +1646,8 @@ Note strokes per game and every help request, with its cause.
     ball) and restarts it after bounces;
   - the camera pin detector rejects white objects that continue past the pin's
     width (walls), so a pin within ~0.2 m of a wall is found by the lidar only;
-  - M4 models distance as K·speed², with the deceleration from the tracks;
+  - M4 models distance as K·speed², with the deceleration from the tracks
+    (changed to k·speed^p after R1);
   - order of work: all of P4 and M4 are before R1, since the R1 checklist uses
     them.
 - 2026-12-03: R1 robot session (branch `r1-results`, not merged yet): measured
@@ -1656,3 +1667,6 @@ Note strokes per game and every help request, with its cause.
   leftward bias; follow-ups before R2: robot-body mask (P2) and a better
   distance model (M4); R2 adds R1's unmeasured numbers and slower calibration
   speeds.
+- 2026-12-05: M4 follow-up (branch `gp-m4-distance-model`): distance =
+  k·speed^p, fitted on the logs (R1: 1.13·speed^0.99, scatter 14 % instead of
+  52 %); `calibrate_swing.py --skip`; the calibration refit.

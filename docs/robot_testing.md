@@ -411,18 +411,21 @@ floor. Needs a few metres of open floor in front of the robot, and ideally
 python3 ~/mini_golf/scripts/calibrate_swing.py --speeds 1 1.5 2 2.5 --repeats 3
 ```
 
-For each shot the terminal asks you to place the ball where the club head hits,
-then tells you how to move it (`move it 3 cm forward, 2 cm further out`) until it
-is within 2 cm. Step back; the robot swings and follows the ball until it stops
+For each shot the terminal asks you to place the ball 20 cm in front of where the
+club head hits (the robot hides that spot from the camera), then tells you how to
+move it (`move it 3 cm forward, 2 cm further out`) until it is within 2 cm; then
+slide it straight back 20 cm and press Enter. Step back; the robot swings and follows the ball until it stops
 (the club stays down until then). Each shot logs `... m, ... deg from straight
 ahead`. Fetch the ball for the next one; type `s` at a prompt to stop early. At
-the end the fit is logged (`distance = K * speed^2 (up to ... m ...)`,
+the end the fit is logged (`distance = k * speed^p (up to ... m ...)`; R1 on
+carpet gave p ≈ 1,
 deceleration, direction ± scatter) and `config/swing_calibration.yaml` is
 written. Commit it, and re-run on each new floor surface. Saved shots can be
 refitted later without the robot:
 
 ```bash
 python3 ~/mini_golf/scripts/calibrate_swing.py --fit-only output/calibration/swings_<time>.csv
+python3 ~/mini_golf/scripts/calibrate_swing.py --fit-only output/calibration/swings_<time>.csv --skip 8 12   # leave out bad shots
 ```
 
 ### 6. Full shot

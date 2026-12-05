@@ -133,3 +133,49 @@ def test_from_base_link():
     assert cal.from_base_link((0, 0, 0), (1, 2)) == pytest.approx((1, 2))
     assert cal.from_base_link((1, 1, math.pi / 2), (-0.015, -0.954)) == pytest.approx(
         (1 + 0.954, 1 - 0.015))
+
+
+# --- the power-law distance model (after R1) ---
+
+def test_fit_recovers_the_power_of_speed():
+    rng = np.random.default_rng(5)
+    shots = []
+    for s in (0.8, 1.0, 1.5, 2.0, 2.5):
+        for _ in range(4):
+            d = 1.1 * s ** 1.0 * (1 + rng.normal(0, 0.05))      # R1-like: about linear
+            shots.append(sm.Shot(s, (0.0, 0.0), 0.0, (d, 0.0), []))
+    m = sm.fit(shots)
+    assert m.power == pytest.approx(1.0, abs=0.1)
+    assert m.k == pytest.approx(1.1, rel=0.05)
+    assert m.distance_sd < 0.08
+    assert m.speed_for_distance(m.distance(1.7)) == pytest.approx(1.7)
+
+
+def test_one_speed_keeps_power_2():
+    shots = [sm.Shot(2.0, (0.0, 0.0), 0.0, (d, 0.0), []) for d in (1.8, 1.9, 2.0)]
+    m = sm.fit(shots)
+    assert m.power == 2.0 and m.k == pytest.approx(1.9 / 4, rel=0.02)
+
+
+def test_power_is_clamped():
+    shots = [sm.Shot(s, (0.0, 0.0), 0.0, (d, 0.0), []) for s, d in ((1.0, 0.1), (2.0, 3.0))]
+    k, power = sm.fit_distance([1.0, 2.0], [0.1, 3.0])
+    assert power == sm.POWER_RANGE[1]
+    assert sm.fit(shots).power == sm.POWER_RANGE[1]
+
+
+def test_old_files_without_a_power_read_as_power_2(tmp_path):
+    f = tmp_path / 'old.yaml'
+    f.write_text('k: 0.42\ndecel: 0.1\ndirection_bias: 0.47\ndirection_sd: 0.09\n'
+                 'distance_sd: 0.78\nmin_speed: 1.0\nmax_speed: 2.5\nshots: 11\n')
+    m = sm.load(str(f))
+    assert m.power == 2.0 and m.distance(2.0) == pytest.approx(0.42 * 4)
+
+
+def test_read_shots_can_skip_shots(tmp_path):
+    path = str(tmp_path / 'swings.csv')
+    for s in simulated_shots(n_per_speed=1, track=False):
+        sm.append_shot(path, s, 'stopped')
+    assert len(sm.read_shots(path)) == 4
+    kept = sm.read_shots(path, skip={2, 4})
+    assert [sh.speed for sh, _, _ in kept] == [1.0, 2.0]

@@ -9,6 +9,7 @@ doesn't drive.
 
     python3 ~/mini_golf/scripts/calibrate_swing.py --speeds 1 1.5 2 2.5 --repeats 3
     python3 ~/mini_golf/scripts/calibrate_swing.py --fit-only output/calibration/swings_<time>.csv
+    python3 ~/mini_golf/scripts/calibrate_swing.py --fit-only swings_<time>.csv --skip 8 12   # leave out bad shots
 
 For each shot:
 1. The robot hides the spot where the club head hits (on the robot's right
@@ -156,8 +157,8 @@ def one_shot(node, speed, csv_path, index, rec=None, ahead=BALL_AHEAD):
     return shot
 
 
-def report_and_save(log, csv_paths, save, rec=None):
-    shots = [s for p in csv_paths for s, _, _ in shot_model.read_shots(p)]
+def report_and_save(log, csv_paths, save, rec=None, skip=()):
+    shots = [s for p in csv_paths for s, _, _ in shot_model.read_shots(p, skip=skip)]
     try:
         model = shot_model.fit(shots)
     except ValueError as e:
@@ -165,7 +166,7 @@ def report_and_save(log, csv_paths, save, rec=None):
         if rec is not None:
             rec.finish(result='nothing to fit')
         return False
-    log.info(f'Fit from {model.shots} shots: distance = {model.k:.3f} * speed^2 '
+    log.info(f'Fit from {model.shots} shots: distance = {model.k:.3f} * speed^{model.power:.2f} '
              f'(up to {model.max_distance:.2f} m at {model.max_speed:.2f} rad/s), deceleration '
              f'{model.decel:.2f} m/s^2, direction {math.degrees(model.direction_bias):+.1f} '
              f'+/- {math.degrees(model.direction_sd):.1f} deg, distance +/- '
@@ -209,12 +210,15 @@ if __name__ == '__main__':
                    help='downswing speeds to try (rad/s)')
     p.add_argument('--repeats', type=int, default=3, help='shots per speed')
     p.add_argument('--fit-only', nargs='+', metavar='CSV', help='just fit saved shots (no robot)')
+    p.add_argument('--skip', nargs='+', type=int, default=[], metavar='N',
+                   help='with --fit-only: leave out these shots (1 = the first row of each CSV)')
     p.add_argument('--ahead', type=float, default=BALL_AHEAD,
                    help=f'm in front (+x) of the club head the ball is guided to, then slid back '
                         f'from; default {BALL_AHEAD}; 0 = guide it onto the club head directly')
     p.add_argument('--no-save', action='store_true', help="don't write config/swing_calibration.yaml")
     a = p.parse_args()
     if a.fit_only:
-        raise SystemExit(0 if report_and_save(PrintLog, a.fit_only, not a.no_save) else 1)
+        raise SystemExit(0 if report_and_save(PrintLog, a.fit_only, not a.no_save,
+                                              skip=set(a.skip)) else 1)
     from mini_golf.ros_utils import run_node
     run_node('calibrate_swing', calibrate, a.speeds, a.repeats, not a.no_save, a.ahead)
