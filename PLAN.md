@@ -1196,8 +1196,21 @@ if you change them.
     sigma), saved in the game log. **R2:** compare the jumps with the head
     speed in those logs and tune `HEAD_MOTION_SIGMA` (or, if the jumps don't
     follow the head, look elsewhere).
-  - The fake robot reports the head's speed as 0, so the sim doesn't exercise
-    the extra noise; the unit tests do.
+  - The fake robot's head speed is almost always 0 in the logs, so the sim
+    doesn't exercise the extra noise; the unit tests do.
+  - **The analysis tool** (branch `gp-track-analysis`):
+    `devtools/track_analysis.py` and `scripts/analyze_tracks.py [paths]
+    [--skip S] [--each] [--plot PNG]` read game logs (or track CSVs) and
+    report each point's distance from a running median of 7, along and
+    across the line of sight (from the logged robot pose), moving against
+    still, and, with `Track.head`, by head speed. It fits per-axis variance =
+    s0² + (k × head speed × range)² and suggests `HEAD_MOTION_SIGMA` = k, or
+    says the jumps don't follow the head (correlation with head speed, ball
+    moving, under 0.2). On R1's last run (shots 8 and 12 skipped) it gives the
+    numbers above (549 points, 3.4 / 5.7 cm) and says there's no head data.
+    Tests: `tests/test_track_analysis.py` (recovers k from synthetic tracks
+    within 25 %; noise that ignores the head is reported as such; along
+    against across; loading logs and CSVs; the script and its plot).
 
 #### P5. Hit judgement
 
@@ -1625,7 +1638,9 @@ Before R2:                   R1 follow-ups first: P2 robot-body mask, M4 distanc
                              merge r1-results, R2_Testing.md.
                              Then F3 (fake Nav2, robot body in the image), N1, N2, N3,
                              N4 (with the blind last move), N5, P5 (track-based), P6
-Before R3:                   G2, G3 (using R1/R2 calibration), G4
+                             Also done before R2: G2 (stance checks in run_approach.py),
+                             the track analysis tool (analyze_tracks.py).
+Before R3:                   G3 (using R1/R2 calibration), G4
 Before R4:                   G5, N6, tuning from R3 logs
 ```
 
@@ -1728,7 +1743,7 @@ distance model), and `R2_Testing.md`.
 |---|---|---|
 | 1 | `run_detection.py` at 0.5–3 m: the robot-body mask (no false ball on the robot), error and spread against a tape, furthest range (R1 rows 11, 12); one try with the ball touching the pin (row 13) | P2 |
 | 2 | `run_swing.py --speed S` for 0.5, 1, 2, 3 and default, and the top speed, with the fixed club (rows 5, 6) | M1 |
-| 3 | `calibrate_swing.py --speeds 0.6 0.8 1 1.5 2 2.5 --repeats 3` with the fixed club. Add slow speeds: 1.0 rad/s already rolls 1.1 m, and short putts near the pin need less. Measure a few rest points with a tape to check the tracker and the deceleration (row 23). Afterwards: the power-law fit, and the tracks' jumps against `Track.head` (head speed) in the game logs | M4, P4 |
+| 3 | `calibrate_swing.py --speeds 0.6 0.8 1 1.5 2 2.5 --repeats 3` with the fixed club. Add slow speeds: 1.0 rad/s already rolls 1.1 m, and short putts near the pin need less. Measure a few rest points with a tape to check the tracker and the deceleration (row 23). Afterwards: the power-law fit, and `analyze_tracks.py` on the calibration logs (the jumps against head speed; set `HEAD_MOTION_SIGMA` from it) | M4, P4 |
 | 4 | test room: `go_to_goal.py` round a box (N1) | N1 |
 | 5 | `run_approach.py` from three angles, with `--show` (tape: club face level with the ball, ~6 cm behind) and `--check` (with and without a box in the swing arc); with `test_room_driver: nav2` too if N1 worked | N2, N4, N5 |
 | 6 | `run_search.py --hint` (near, far, behind a box) | P6, N3 |
@@ -1894,3 +1909,6 @@ Note strokes per game and every help request, with its cause.
   with base room at three poses and the club's sweep including its toe;
   playable directions; distance to the pin by ball path); `run_approach.py`
   checks the stance before driving.
+- 2026-12-05: Track analysis tool (branch `gp-track-analysis`):
+  `scripts/analyze_tracks.py` reports how jumpy the logged tracks are and
+  fits `HEAD_MOTION_SIGMA` from the head data P4 logs.

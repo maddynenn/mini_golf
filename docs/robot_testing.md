@@ -528,6 +528,17 @@ It prints each shot (where the ball started and stopped, the speed, the
 result) and saves `game.png` in the folder. Copy `output/games/` off the robot
 after a session: it isn't in git.
 
+How jumpy the tracks were, and whether it follows the head's motion (the head's
+angles and speeds are logged with every tracked point):
+
+```bash
+python3 ~/mini_golf/scripts/analyze_tracks.py [output/games/<run> ...] [--skip "stroke 8"] [--plot out.png]
+```
+
+It prints the jumps along and across the camera's line of sight, moving against
+still, by head speed, and either `suggest tracker.HEAD_MOTION_SIGMA = ...` or that
+the jumps don't follow the head (then the cause is elsewhere).
+
 ## The obstacle map
 
 With boxes taller than 17 cm placed around the robot, and the arm stowed or
