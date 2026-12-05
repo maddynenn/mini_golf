@@ -263,7 +263,7 @@ Update this table as work progresses.
 | P4 | Ball tracking after the swing | Code ready (R1 fixes) | 2026-12-03 | Kept up with every speed; behind a box gives `LOST` with a sensible predicted rest. R1's problems, fixed offline: the robot's white square (P2 mask); jumpy points (branch `gp-p4-track-noise`: image timestamps, less trust while the head turns, head angles logged). First sighting 0.6–1.4 m out (unchanged). **Not measured:** stop-point error |
 | P5 | Hit judgement | Code ready | | Branch `gp-p5-hit-judgement`: `game/hit.py` (track-based, no pin-moved check), `run_hit_check.py`. Test in R2 |
 | P6 | Ball search from a hint | Not started | | Needs P1 |
-| N1 | Nav2 in the test room (no map, odom frame) | Not started | | Fallback: odom_drive |
+| N1 | Nav2 in the test room (no map, odom frame) | Code ready | | Branch `gp-n1-test-room-nav2`: launch `use_map:=false`, `course.yaml test_room_driver`. Test in R2. Fallback: odom_drive (the default) |
 | N2 | Staging pose and rough drive, tuck guard | Not started | | |
 | N3 | Viewing-spot selection | Code ready | | Branch `gp-n3-viewpoint`: `navigation/viewpoint.py`. Robot test with P6 (R2) |
 | N4 | Precise camera-based approach | Not started | | Needs M3, P1, P2. After R1: lines up with the ball ~20 cm ahead of the club head (the impact spot is hidden), then moves forward blind |
@@ -1275,19 +1275,31 @@ if you change them.
 
 - **Why:** in the test room `odom_drive` has no obstacle avoidance, but the
   test room must also handle obstacles.
-- **Build:** a launch option `use_map:=false` for `mini_golf_nav.launch.py`.
-  - Run Nav2 without `map_server` or AMCL. Publish a static `map`→`odom`
-    identity transform, so goals in `odom` work and `map` is the same as `odom`.
-  - Make the global costmap a rolling window (for example 20 × 20 m) with no
-    static layer.
-  - Same planner and controller as on the course.
-  - Then `goal.go_to` works in the test room with goals in `odom`, and the ball
-    obstacle works too (publish it in the world frame).
-  - Keep `odom_drive` as a fallback (`course.yaml: test_room_driver: odom_drive`).
-- **Offline test:** launch dry-run (as the restructure checks did) and the plan_only-style
-  planner test with a rolling global costmap.
-- **Robot test (R2):** in the test room, `go_to_goal.py X Y YAW` in odom
-  around a box. **Pass:** plans round the box and reaches the goal.
+- **Built** (branch `gp-n1-test-room-nav2`):
+  - `mini_golf_nav.launch.py use_map:=false`: no `map_server`, AMCL or the
+    keepout servers; a static identity `map` -> `odom` transform
+    (`static_transform_publisher`, node `map_to_odom`), so goals and
+    costmaps in `map` are in odometry; params from
+    `paths.for_test_room()`.
+  - `paths.test_room_changes(params)`: the global costmap drops its static
+    layer and becomes a 20 x 20 m rolling window (unknown space free); both
+    costmaps drop the keepout filter. Same planner, controller, obstacle layer
+    (lidar + `/ball_obstacle`) and inflation as on the course.
+  - `config/course.yaml test_room_driver: odom_drive | nav2` (default
+    `odom_drive` until R2 shows Nav2 works there), `course.TEST_ROOM_DRIVER`
+    and `course.uses_nav2()`. `shot.line_up` (and N2's drive) use Nav2 when
+    `uses_nav2()`, with odom positions as map goals.
+  - The game log records the driver.
+- **Offline test** (done, `tests/test_test_room_nav.py`): the params rewrite on
+  the real `config/nav2_params.yaml` (no static layer or keepout, rolling, the
+  ball still an obstacle source) and its temp file; `uses_nav2`; the launch
+  file evaluated (nothing started) with `use_map:=true` (AMCL, keepout, no
+  static map -> odom) and `use_map:=false` (the reverse, Nav2 nodes still
+  there). Not run against real Nav2 offline: there is no lidar to fill the
+  rolling costmap; the fake Nav2 (F3) stands in for the game logic.
+- **Robot test (R2):** launch with `use_map:=false`, set `test_room_driver:
+  nav2`, and run `go_to_goal.py X Y YAW` (odom) round a box. **Pass:** plans
+  round the box and reaches the goal. If it fails, keep `odom_drive`.
 
 #### N2. Staging pose and rough drive
 
@@ -1790,3 +1802,6 @@ Note strokes per game and every help request, with its cause.
   (A* round walls, boxes, pin and the marked ball; stops within Nav2's
   tolerance, not on the goal; only in navigation mode); the sim records the
   base touching the ball.
+- 2026-12-05: N1 (branch `gp-n1-test-room-nav2`): `use_map:=false` for the
+  navigation launch (map = odom, rolling global costmap, no AMCL or keepout);
+  `test_room_driver` in `course.yaml` (default `odom_drive`).

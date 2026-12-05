@@ -66,7 +66,8 @@ def line_up_with_ball_odom(node, ball_xy, target_xy):
 
 
 def line_up(node, ball_xy, target_xy):
-    """line_up_with_ball() on the real course, line_up_with_ball_odom() in the
-    test room (course.USE_MAP). ball_xy, target_xy: course.world_frame()."""
-    drive = line_up_with_ball if course.USE_MAP else line_up_with_ball_odom
+    """line_up_with_ball() (Nav2) on the real course, and in the test room with
+    test_room_driver: nav2; line_up_with_ball_odom() in the test room otherwise
+    (course.uses_nav2()). ball_xy, target_xy: course.world_frame()."""
+    drive = line_up_with_ball if course.uses_nav2() else line_up_with_ball_odom
     return drive(node, ball_xy, target_xy)

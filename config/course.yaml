@@ -4,8 +4,16 @@
 #                  be localized (scripts/check_localization.py) and drives with Nav2.
 # use_map: false = test room, for a room that doesn't match the map. No map or
 #                  localization: the ball is found in the odom frame, the target is
-#                  target_from_start, and the robot drives on wheel odometry.
+#                  target_from_start, and the robot drives on wheel odometry
+#                  (or with Nav2: test_room_driver below).
 use_map: false
+
+# Test room only: how the robot drives.
+#   odom_drive = straight lines on wheel odometry, round the ball (no obstacle
+#                avoidance, only a lidar stop). Works with any launch.
+#   nav2       = Nav2 round obstacles the lidar sees; needs the navigation launch
+#                with use_map:=false (map = odom, no AMCL). Not robot-tested yet (N1, R2).
+test_room_driver: odom_drive
 
 # Test room only: the target measured from where the robot is when play.py starts:
 # [metres straight ahead, metres to the left (negative = right)].

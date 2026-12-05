@@ -52,7 +52,8 @@ def current_settings():
     """The settings a game runs with, for the log."""
     from mini_golf.game import course, shot_model
     from mini_golf.manipulation import club
-    return {'use_map': course.USE_MAP, 'world_frame': course.world_frame(),
+    return {'use_map': course.USE_MAP, 'test_room_driver': course.TEST_ROOM_DRIVER,
+            'world_frame': course.world_frame(),
             'target': course.TARGET, 'target_from_start': course.TARGET_FROM_START,
             'target_shape': course.TARGET_SHAPE, 'club_points': club.CLUB.points,
             'club_face_angle': club.FACE_ANGLE, 'swing_model': shot_model.MODEL.as_dict(),

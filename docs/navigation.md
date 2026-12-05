@@ -118,6 +118,27 @@ doesn't match the map:
 Speeds, tolerances and the distance kept from the ball are at the top of
 `odom_drive.py`. The navigation launch is still needed (driver, lidar).
 
+### Nav2 in the test room (`use_map:=false`)
+
+To plan round obstacles in the test room too, launch without the map and set
+`test_room_driver: nav2` in `config/course.yaml`:
+
+```bash
+ros2 launch ~/mini_golf/launch/mini_golf_nav.launch.py use_map:=false
+```
+
+- No `map_server`, AMCL or keepout zones. A static identity `map` -> `odom`
+  transform makes the map frame the odom frame, so positions in odom are Nav2
+  goals as they are (`go_to_goal.py X Y YAW` takes odom coordinates).
+- The global costmap is a 20 x 20 m rolling window round the robot, with only
+  the lidar and the marked ball (`paths.test_room_changes`); the local costmap
+  is as on the course.
+- No 2D Pose Estimate is needed: the robot starts at the odom origin.
+- `shot.line_up` then uses Nav2 (`course.uses_nav2()`), as on the course.
+
+Not robot-tested yet (N1 in `PLAN.md`, session R2): check `go_to_goal.py`
+plans round a box in the test room.
+
 ## Files
 
 | File | What it is |

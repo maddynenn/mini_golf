@@ -66,6 +66,10 @@ This starts the driver, the lidar, localization, Nav2 and RViz. **Don't also sta
 `stretch_driver.launch.py`.** Wait for `Managed nodes are active` to appear twice
 (about 10–20 s).
 
+In the test room with `test_room_driver: nav2` (`config/course.yaml`), add
+`use_map:=false`: no map or localization, and Nav2 plans in the odom frame
+([docs/navigation.md](docs/navigation.md#nav2-in-the-test-room-use_mapfalse)).
+
 If you're over SSH without the robot's screen, add `use_rviz:=false` (or
 `export DISPLAY=:1` first): if RViz can't open a window, the whole launch shuts down.
 
