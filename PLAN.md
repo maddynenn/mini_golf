@@ -260,7 +260,7 @@ Update this table as work progresses.
 | P1 | Head control: look at a point, follow without blocking | Robot-tested | 2026-12-03 | Picture upright; look-at lands on the ball; follow kept up with every robot-hit speed. **Not measured:** the angle error. The club's impact spot can't be seen at all |
 | P2 | Ball detection rework (3D points, near the pin, fast mode) | Code ready (R1 fix) | 2026-12-03 | Fairly accurate in open floor; lost only behind obstacles or against bright white things. **A ball touching the pin was never identified**. The white square on the robot taken for the ball is fixed offline (branch `gp-p2-robot-body-mask`: the robot-body mask); check it in R2 (`debug_body.png`). Not measured: error, spread, range |
 | P3 | Pin detection and fusion with the set position | Robot-tested | 2026-12-03 | Always found within 3.5 m. **Not tested:** reading spread, a white box near the pin, push sensitivity (not needed: the pin doesn't move) |
-| P4 | Ball tracking after the swing | Needs work | 2026-12-03 | Kept up with every speed; behind a box gives `LOST` with a sensible predicted rest. Problems: locked onto the robot's white square (P2), points jump 10–40 cm while rolling, first sighting 0.6–1.4 m out. **Not measured:** stop-point error |
+| P4 | Ball tracking after the swing | Code ready (R1 fixes) | 2026-12-03 | Kept up with every speed; behind a box gives `LOST` with a sensible predicted rest. R1's problems, fixed offline: the robot's white square (P2 mask); jumpy points (branch `gp-p4-track-noise`: image timestamps, less trust while the head turns, head angles logged). First sighting 0.6–1.4 m out (unchanged). **Not measured:** stop-point error |
 | P5 | Hit judgement | Not started | | Needs P3, P4. Redesigned after R1: no pin-moved check; judge from the track and a search afterwards |
 | P6 | Ball search from a hint | Not started | | Needs P1 |
 | N1 | Nav2 in the test room (no map, odom frame) | Not started | | Fallback: odom_drive |
@@ -1153,9 +1153,33 @@ if you change them.
     robot's white square (P2). Detections jump 10–40 cm between frames while the
     ball rolls (it settles once the ball stops). The first sighting is 0.6–1.4 m
     from the start (the blind spot while the downswing finishes).
-- **Follow-ups (before R2):** the robot-body mask (P2, done); look at why rolling
-  detections jump (TF timing while the head moves, or depth at the ball's edge)
-  using R1's track CSVs; keep `DECEL` at 0.4 (M4 follow-up 2).
+- **Follow-ups (before R2):** the robot-body mask (P2, done); keep `DECEL` at
+  0.4 (M4 follow-up 2); and the jumpy detections, **done** (branch
+  `gp-p4-track-noise`):
+  - R1's tracks (the last run's 10 good shots, 549 points against a running
+    median): the jumps are mostly **across** the line of sight (5.7 cm rms,
+    against 3.4 cm along it), larger while the ball moves (5.0 cm against
+    2.9 cm when still), and not tied to which way it turns (correlation 0.09).
+    That points at the head moving while a frame is taken, not a fixed camera
+    delay or depth at the ball's edge. R1 didn't log the head, so it can't be
+    settled from these logs.
+  - Points were timed by when they were processed, not when the image was
+    taken: now `image_time` (now minus the image's age by its stamp).
+  - Each detection carries its own noise, `detection_sigma` = `POS_SIGMA` +
+    `HEAD_MOTION_SIGMA` (0.05, a guess) × head speed (rad/s, from
+    `/joint_states`) × range, used by the filter's update and gate. A new filter
+    also starts with its first detection's noise. That was a bug: a jumpy
+    first detection with the normal 2 cm gave the filter a large sideways
+    speed.
+  - In a test with R1-like 25 cm jumps while moving and the ball lost at
+    1.2 m, the predicted rest is now 0.24 m off (median of 20) instead of
+    5.9 m.
+  - `Track.head` logs each point's (t, pan, tilt, pan speed, tilt speed,
+    sigma), saved in the game log. **R2:** compare the jumps with the head
+    speed in those logs and tune `HEAD_MOTION_SIGMA` (or, if the jumps don't
+    follow the head, look elsewhere).
+  - The fake robot reports the head's speed as 0, so the sim doesn't exercise
+    the extra noise; the unit tests do.
 
 #### P5. Hit judgement
 
@@ -1576,7 +1600,7 @@ distance model), and `R2_Testing.md`.
 |---|---|---|
 | 1 | `run_detection.py` at 0.5–3 m: the robot-body mask (no false ball on the robot), error and spread against a tape, furthest range (R1 rows 11, 12); one try with the ball touching the pin (row 13) | P2 |
 | 2 | `run_swing.py --speed S` for 0.5, 1, 2, 3 and default, and the top speed, with the fixed club (rows 5, 6) | M1 |
-| 3 | `calibrate_swing.py --speeds 0.6 0.8 1 1.5 2 2.5 --repeats 3` with the fixed club. Add slow speeds: 1.0 rad/s already rolls 1.1 m, and short putts near the pin need less. Measure a few rest points with a tape to check the tracker and the deceleration (row 23) | M4, P4 |
+| 3 | `calibrate_swing.py --speeds 0.6 0.8 1 1.5 2 2.5 --repeats 3` with the fixed club. Add slow speeds: 1.0 rad/s already rolls 1.1 m, and short putts near the pin need less. Measure a few rest points with a tape to check the tracker and the deceleration (row 23). Afterwards: the power-law fit, and the tracks' jumps against `Track.head` (head speed) in the game logs | M4, P4 |
 | 4 | test room: `go_to_goal.py` round a box (N1) | N1 |
 | 5 | `run_approach.py` from three angles, with `--show` and `--check` (the blind last move is measured with a tape) | N2, N4, N5 |
 | 6 | `run_search.py --hint` (near, far, behind a box) | P6, N3 |
@@ -1706,3 +1730,8 @@ Note strokes per game and every help request, with its cause.
   mask (`perception/robot_body.py`, `detect_ball(body=True)`,
   `debug_body.png`); the simulator draws the arm, gripper, club and the wrist
   label and reproduces R1's false ball without the mask.
+- 2026-12-05: P4 follow-up (branch `gp-p4-track-noise`): R1's jumpy points
+  are mostly across the line of sight, while moving; points are now timed by
+  their image's stamp, each detection's noise grows with the head's speed and
+  range (also for a new filter's first point), and the head is logged with each
+  point (`Track.head`). All three R1 fixes are merged into `golf-planning`.

@@ -20,6 +20,14 @@ STOP_TIME, at least STOP_MIN_POINTS detections all within STOP_DIST of their
 mean. It can only happen once the ball has moved MOVE_DIST from where it
 started, or after MIN_TRACK_TIME (a missed ball stays where it was).
 
+Detection noise grows while the head turns (R1: points jumped 10-40 cm, mostly
+across the line of sight, more while the ball and head moved; 5.7 cm rms across
+against 3.4 cm along it). So each detection carries its own noise: POS_SIGMA,
+plus HEAD_MOTION_SIGMA per rad/s of head speed per metre of range, and the
+filter trusts it that much. Points are timed by their image's timestamp, not by
+when they were processed. Each accepted point also records the head's angles
+and speeds (Track.head), so robot logs can show what the jumps come from.
+
 "Lost": no detection for long enough that the ball must have stopped
 (LOST_MIN_TIME, or the predicted time to stop from its last speed plus
 LOST_MARGIN). The track then gives the last place it was seen, how fast it was
@@ -35,7 +43,10 @@ import numpy as np
 from mini_golf.perception import ball_detector, head
 
 # --- Filter ---
-POS_SIGMA = 0.02            # m, detection noise
+POS_SIGMA = 0.02            # m, detection noise with the head still
+HEAD_MOTION_SIGMA = 0.05    # m of extra noise per rad/s of head speed per m of range
+                            # (a guess from R1's tracks; check against Track.head in R2)
+MAX_IMAGE_AGE = 0.5         # s, an image older than this is timed as now (clock trouble)
 ACCEL_SIGMA = 3.0           # m/s^2, how hard the velocity may change between frames (bounces)
 GATE = 13.8                 # Mahalanobis^2 gate (chi-square, 2 dof, 99.9%): jumps beyond are rejected
 DECEL = 0.4                 # m/s^2, rolling deceleration. Placeholder: measure in M4
@@ -58,12 +69,15 @@ FIRST_VELOCITY_SIGMA = 3.0  # m/s, the speed is unknown at the first detection
 REACQUIRE = 3               # rejected detections in a row that agree -> restart the filter
 REACQUIRE_STEP = 5.0        # m/s, the most a ball can move between them
 
-Track = namedtuple('Track', 'status points last_seen last_velocity predicted_rest duration')
+Track = namedtuple('Track', 'status points last_seen last_velocity predicted_rest duration head',
+                   defaults=((),))
 # status: 'stopped' (seen at rest), 'lost' (out of sight long enough to have
 # stopped) or 'timeout'. points: [(t, x, y), ...] accepted detections (t from the
 # start). last_seen: (x, y) of the last detection. last_velocity: (vx, vy) from
 # the filter then. predicted_rest: where it stopped if 'stopped', else where it
-# should have from last_seen and last_velocity. duration: s.
+# should have from last_seen and last_velocity. duration: s. head: per accepted
+# point, whatever detect() reported beyond the position (the ROS tracker: (t, pan,
+# tilt, pan speed, tilt speed, sigma)), or ().
 
 
 class BallFilter:
@@ -71,11 +85,13 @@ class BallFilter:
 
     def __init__(self, x, y, t, velocity=(0.0, 0.0), velocity_sigma=0.5,
                  pos_sigma=POS_SIGMA, accel_sigma=ACCEL_SIGMA):
+        """pos_sigma: the first detection's noise (m); later detections default to
+        POS_SIGMA unless update() is given theirs."""
         self.s = np.array([x, y, velocity[0], velocity[1]], float)
         vv = velocity_sigma ** 2
         self.P = np.diag([pos_sigma ** 2, pos_sigma ** 2, vv, vv])
         self.t = t
-        self.r = pos_sigma ** 2
+        self.r = POS_SIGMA ** 2
         self.q = accel_sigma ** 2
 
     def predict(self, t):
@@ -87,14 +103,16 @@ class BallFilter:
         self.P = F @ self.P @ F.T + g @ g.T * self.q
         self.t = t
 
-    def update(self, x, y, t, gate=GATE):
-        """Predict to t and fuse a detection. False (state unchanged after the
-        prediction) if it is too far from the prediction to be the same ball."""
+    def update(self, x, y, t, gate=GATE, sigma=None):
+        """Predict to t and fuse a detection (noise sigma m, default the
+        filter's). False (state unchanged after the prediction) if it is too
+        far from the prediction to be the same ball."""
         self.predict(t)
         H = np.zeros((2, 4))
         H[0, 0] = H[1, 1] = 1.0
         innov = np.array([x, y]) - H @ self.s
-        S = H @ self.P @ H.T + np.eye(2) * self.r
+        r = self.r if sigma is None else sigma * sigma
+        S = H @ self.P @ H.T + np.eye(2) * r
         if innov @ np.linalg.solve(S, innov) > gate:
             return False
         K = self.P @ H.T @ np.linalg.inv(S)
@@ -143,7 +161,9 @@ def run_tracker(frames, start, follow=None, decel=DECEL, timeout=TIMEOUT,
 
     frames: iterator of (t, detect) per camera frame, t in s; detect(roi_center)
         returns the ball (x, y) or None; roi_center is the predicted position to
-        search around, or None to search the whole image.
+        search around, or None to search the whole image. detect may also return
+        (x, y, sigma, info): the detection's noise (m) and anything to keep with
+        the point (Track.head).
     start: the ball's (x, y) before it moved. follow(position): called with where
         to point the head. wait_for_motion: never call it stopped before it has
         moved MOVE_DIST (for hand-rolled tests that may start late).
@@ -154,7 +174,7 @@ def run_tracker(frames, start, follow=None, decel=DECEL, timeout=TIMEOUT,
     that agree with each other (a bounce, or a missed sharp turn) restart it.
     """
     f = None
-    points, rejected = [], []
+    points, rejected, extra = [], [], []
     t0 = last_t = None
     now = 0.0
     missed = 0
@@ -165,13 +185,17 @@ def run_tracker(frames, start, follow=None, decel=DECEL, timeout=TIMEOUT,
         now = t - t0
         predicted = start if f is None else f.position_at(t)
         p = detect(predicted if (f is not None and missed < WIDEN_AFTER) else None)
+        sigma = info = None
+        if p is not None and len(p) > 2:
+            sigma, info = p[2], (p[3] if len(p) > 3 else None)
         accepted = False
         if p is not None:
             if f is None:
                 if math.hypot(p[0] - start[0], p[1] - start[1]) <= MAX_FIRST_DIST:
-                    f = BallFilter(p[0], p[1], t, velocity_sigma=FIRST_VELOCITY_SIGMA)
+                    f = BallFilter(p[0], p[1], t, velocity_sigma=FIRST_VELOCITY_SIGMA,
+                                   pos_sigma=sigma or POS_SIGMA)
                     accepted = True
-            elif f.update(p[0], p[1], t):
+            elif f.update(p[0], p[1], t, sigma=sigma):
                 accepted = True
                 rejected = []
             else:
@@ -183,6 +207,8 @@ def run_tracker(frames, start, follow=None, decel=DECEL, timeout=TIMEOUT,
                     rejected = []
         if accepted:
             points.append((now, p[0], p[1]))
+            if info is not None:
+                extra.append(info)
             last_t = now
             missed = 0
             moved = moved or math.hypot(p[0] - start[0], p[1] - start[1]) > MOVE_DIST
@@ -196,18 +222,18 @@ def run_tracker(frames, start, follow=None, decel=DECEL, timeout=TIMEOUT,
         if may_stop and is_stopped(points, now):
             recent = [(x, y) for tt, x, y in points if tt >= now - STOP_TIME]
             rest = (sum(q[0] for q in recent) / len(recent), sum(q[1] for q in recent) / len(recent))
-            return Track('stopped', points, points[-1][1:], (0.0, 0.0), rest, now)
+            return Track('stopped', points, points[-1][1:], (0.0, 0.0), rest, now, extra)
         if f is not None and moved and last_t is not None:
             seen = points[-1][1:]
             rest, t_stop = predicted_rest(seen, f.velocity, decel)
             if now - last_t > max(LOST_MIN_TIME, t_stop + LOST_MARGIN):
-                return Track('lost', points, seen, f.velocity, rest, now)
+                return Track('lost', points, seen, f.velocity, rest, now, extra)
         if now > timeout:
             break
     velocity = f.velocity if f is not None else (0.0, 0.0)
     seen = points[-1][1:] if points else tuple(start)
     rest, _ = predicted_rest(seen, velocity, decel)
-    return Track('timeout', points, seen, velocity, rest, now)
+    return Track('timeout', points, seen, velocity, rest, now, extra)
 
 
 def _consistent(dets, step=REACQUIRE_STEP):
@@ -229,10 +255,35 @@ def aim_before_swing(node, ball, direction, frame, ahead=AIM_AHEAD):
     return head.look_at(node, target, frame)
 
 
+def detection_sigma(head_speed, range_m):
+    """Noise (m) of a detection made with the head turning at head_speed (rad/s)
+    at range_m from the camera."""
+    return POS_SIGMA + HEAD_MOTION_SIGMA * abs(head_speed) * range_m
+
+
+def image_time(now_wall, now_ros_ns, stamp_ns, max_age=MAX_IMAGE_AGE):
+    """Wall-clock time an image was taken: now minus its age by the ROS clock
+    (now_ros_ns - stamp_ns), or now if the stamp is missing or odd."""
+    age = (now_ros_ns - stamp_ns) / 1e9
+    return now_wall - age if stamp_ns and 0.0 <= age <= max_age else now_wall
+
+
+def _head_state(node):
+    """(pan, tilt, pan speed, tilt speed) from /joint_states (nan if unknown)."""
+    from mini_golf.manipulation import arm
+    out = []
+    for j in ('joint_head_pan', 'joint_head_tilt'):
+        s = arm.joint_sample(node, j)
+        out.append(s if s is not None else (0.0, float('nan'), float('nan')))
+    (_, pan, vp), (_, tilt, vt) = out
+    return pan, tilt, vp, vt
+
+
 def camera_frames(node, timeout=TIMEOUT, poll=0.005):
-    """(t, detect) for each new colour frame, until timeout. detect() runs the
-    ball detector on that frame, inside a window around the predicted position."""
-    def make_detect(frame, exclude):
+    """(t, detect) for each new colour frame, until timeout; t is when the image
+    was taken. detect() runs the ball detector on that frame, inside a window
+    around the predicted position, and returns (x, y, sigma, head info)."""
+    def make_detect(frame, exclude, times):
         def detect(roi_center):
             roi = None
             if roi_center is not None:
@@ -241,18 +292,30 @@ def camera_frames(node, timeout=TIMEOUT, poll=0.005):
                 if uv is not None:
                     roi = (uv[0] - ROI_HALF, uv[1] - ROI_HALF, uv[0] + ROI_HALF, uv[1] + ROI_HALF)
             d = ball_detector.detect_ball(node, frame=frame, roi=roi, exclude=exclude, quiet=True)
-            return None if d is None else (d.x, d.y)
+            if d is None:
+                return None
+            pan, tilt, vp, vt = _head_state(node)
+            speed = math.hypot(vp, vt) if math.isfinite(vp) and math.isfinite(vt) else 0.0
+            sigma = detection_sigma(speed, d.depth)
+            return (d.x, d.y, sigma, (round(times[0], 3), pan, tilt, vp, vt, sigma))
         return detect
 
     def frames(frame, exclude):
         end = time.time() + timeout
         last = None
-        detect = make_detect(frame, exclude)
+        times = [0.0]                                  # the current frame's t (for the head log)
+        detect = make_detect(frame, exclude, times)
+        t0 = None
         while time.time() < end:
             msg = node.latest_color
             if msg is not None and msg is not last and node.latest_depth is not None:
                 last = msg
-                yield time.time(), detect
+                stamp = msg.header.stamp
+                t = image_time(time.time(), node.get_clock().now().nanoseconds,
+                               stamp.sec * 1_000_000_000 + stamp.nanosec)
+                t0 = t if t0 is None else t0
+                times[0] = t - t0
+                yield t, detect
             else:
                 time.sleep(poll)
     return frames
