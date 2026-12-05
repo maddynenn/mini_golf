@@ -39,7 +39,8 @@ use.
 |---|---|
 | Arm, wrist, gripper, head joints | Move at set speeds (or the velocity the goal asks for), within the joint limits, only in position mode. Reported on `/joint_states` with velocities |
 | The driver's goal handling | One goal at a time: a new goal cuts a running blocking `move_to_pose` short, and a goal within 0.2 s of a running one is rejected, as on the robot |
-| Base | `translate_mobile_base` / `rotate_mobile_base` in position mode; `/stretch/cmd_vel` in navigation mode |
+| Base | `translate_mobile_base` / `rotate_mobile_base` in position mode; `/stretch/cmd_vel` in navigation mode. If the base ever overlaps the ball, the ball is pushed out and the event `base touched ball` is recorded (the rules don't allow it) |
+| Nav2 (`navigate_to_pose`) | `devtools/sim/fake_nav.py`, swapped in for rclpy's ActionClient, so `goal.go_to` and `go_to_goal.py` run unchanged. A* on a 5 cm grid round the walls, boxes and pin, and round the ball only if the game marked it on `/ball_obstacle` (the lidar can't see it). Drives at 0.3 m/s, only in navigation mode, and stops up to 8 cm / 7° off the goal (inside Nav2's 0.15 m / 0.25 rad tolerance), so later steps have real errors to fix. Aborts if the goal is blocked or unreachable |
 | Head camera | 424 × 240 colour and aligned depth (mm, with noise), 15 fps, mounted on its side as on the robot. Camera pose from the robot's URDF |
 | Lidar | `/scan_filtered` and `/scan`, 720 beams, 17 cm up, facing backwards. Sees the walls, boxes taller than 17 cm, and the pin |
 | TF | `map` = `odom`, `base_link`, head links, camera optical frames, `laser` |
@@ -63,8 +64,9 @@ odom origin, facing +x, stowed):
 
 ## Not simulated yet
 
-Nav2 and AMCL (so not `go_to_goal.py`, `check_localization.py`, `play.py` on
-the real course, or `run_line_up.py` without `--ball`), the base and mast in
+AMCL (so not `check_localization.py`, or `play.py` on the real course), Nav2's
+recovery behaviours and costmap details (the fake plans on the true obstacles,
+not on what the lidar has seen), the base and mast in
 the camera picture (only the arm, gripper, club and wrist label are drawn), the
 basket, and anything about how the real hardware differs: the simulated shots
 roll shorter than R1's and don't curve left. Those come with the rest of F3 (`PLAN.md`).

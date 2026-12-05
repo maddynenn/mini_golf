@@ -35,6 +35,8 @@ def pin_radius(z):
     return PIN_PROFILE[-1][1]
 
 
+BASE_TOUCH = 0.17 + BALL_RADIUS   # m, ball centre to base centre when the base (~0.34 m
+                                 # across) touches it
 PIN_RADIUS_AT_BALL = pin_radius(BALL_RADIUS)   # where the ball touches it (~4.3 cm)
 
 
@@ -55,7 +57,9 @@ class World:
         self.hand_roll = hand_roll
         self.cmd_vel = (0.0, 0.0)
         self.cmd_vel_time = -1e9
-        self.events = []                 # (time, what) for tests: 'hit', 'pin_hit', 'bounce'
+        self.events = []                 # (time, what) for tests: 'hit', 'pin_hit', 'bounce',
+                                         # 'base touched ball'
+        self.ball_mark = None            # ((x, y), time) the game marked the ball for Nav2
         self.pin_hits = 0
 
     # --- people ---
@@ -146,6 +150,20 @@ class World:
     def ball_moving(self):
         with self.lock:
             return self.ball is not None and math.hypot(self.ball[2], self.ball[3]) > STOP_SPEED
+
+    def check_base_contact(self, now):
+        """If the base overlaps the ball (the rules don't allow it), push the ball
+        out and record 'base touched ball'."""
+        with self.lock:
+            if self.ball is None:
+                return
+            x, y, _ = self.base
+            dx, dy = self.ball[0] - x, self.ball[1] - y
+            d = math.hypot(dx, dy)
+            if d < BASE_TOUCH:
+                ux, uy = (dx / d, dy / d) if d > 1e-6 else (1.0, 0.0)
+                self.ball[0], self.ball[1] = x + ux * BASE_TOUCH, y + uy * BASE_TOUCH
+                self.events.append((now, 'base touched ball'))
 
     def snapshot(self):
         with self.lock:

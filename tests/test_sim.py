@@ -92,6 +92,7 @@ def sim_run(*args, timeout=240):
      'from camera+lidar'),
     (('--scenario', 'boxes', 'run_obstacle_map.py', '--seconds', '2', '--no-turn'),
      'cells marked by the lidar'),
+    (('--scenario', 'boxes', 'go_to_goal.py', '3.0', '0.5', '0.0'), 'Reached goal'),
     (('--scenario', 'hit_check', 'run_hit_check.py', '--pin', '2.0', '0.0', '--rolls', '2', '--no-ask'),
      'Hit check: 2 right, 0 wrong'),
 ])
@@ -99,3 +100,11 @@ def test_scripts_run_against_the_sim(args, expect):
     code, out = sim_run('--speed', '5', *args)
     assert code == 0, out[-2000:]
     assert expect in out, out[-2000:]
+
+
+def test_fake_nav2_driving_through_an_unmarked_ball_is_caught():
+    """go_to_goal.py doesn't mark the ball, and the lidar can't see it: driving
+    through it is recorded (the game must mark it: navigation/ball_obstacle.py)."""
+    code, out = sim_run('--speed', '5', '--ball', '1.2', '-0.4', 'go_to_goal.py', '2.4', '-0.8', '0.0')
+    assert code == 0, out[-2000:]
+    assert "base touched ball" in out, out[-1000:]

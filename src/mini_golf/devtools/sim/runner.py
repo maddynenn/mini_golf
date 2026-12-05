@@ -159,6 +159,15 @@ def run(script, args, world, speed=1.0, answerer=Answerer):
     from mini_golf.devtools.sim import sim_time
     from mini_golf.devtools.sim.fake_node import FakeHelloNode
 
+    # Nav2's navigate_to_pose: the fake one (devtools/sim/fake_nav.py)
+    import rclpy.action
+    from mini_golf.devtools.sim import fake_nav
+    if not getattr(rclpy.action.ActionClient, 'sim_fake', False):
+        fake = fake_nav.client_factory(rclpy.action.ActionClient)
+        fake.sim_fake = True
+        rclpy.action.ActionClient = fake
+        if 'mini_golf.navigation.goal' in sys.modules:
+            sys.modules['mini_golf.navigation.goal'].ActionClient = fake
     rclpy.init()
     sim_time.install(speed)
     node = FakeHelloNode(world)

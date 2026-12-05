@@ -89,6 +89,12 @@ class FakePublisher:
             with w.lock:
                 w.cmd_vel = (msg.linear.x, msg.angular.z)
                 w.cmd_vel_time = time.time()
+        if self.topic == '/ball_obstacle':        # navigation/ball_obstacle.py, for the fake Nav2
+            from sensor_msgs_py import point_cloud2
+            pts = [(p[0], p[1]) for p in point_cloud2.read_points(msg, field_names=('x', 'y'))]
+            w = self.node.world
+            w.ball_mark = ((sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)),
+                           time.time()) if pts else None
         self.node.published.append((self.topic, msg))
         for cb in list(self.node.subs.get(self.topic, [])):
             cb(msg)
@@ -382,6 +388,7 @@ class FakeHelloNode(Node):
             if bottom < 2 * sensors.BALL_RADIUS and math.hypot(*vel) > 0.05:
                 self.world.club_strike(head, vel, now)
             self.world.step(dt, now, navigating)
+            self.world.check_base_contact(now)
             self.tf2_buffer.record()
             self._deliver('/stretch/joint_states', self.joint_state)
 

@@ -250,7 +250,7 @@ Update this table as work progresses.
 |---|---|---|---|---|
 | F1 | Rename hole to target; world-frame helper; pin description in config | Code ready | | Branch `gp-f1-target-rename`. Nothing new to test on the robot; `set_target.py` and `play.py` get exercised in later sessions. Pin values measured in R1 (8.6 cm at ball height) |
 | F2 | Obstacle world model (map + remembered lidar) | Robot-tested | 2026-12-03 | Test room only: walls and boxes roughly where they are. Error not measured; not yet run with the map (course) |
-| F3 | Offline game simulator | Partial | n/a | Basics done (branch `gp-f3-sim-basics`): `sim_run.py` runs the R1 scripts. Pin profile updated to R1's measurements. The arm, gripper, club and the wrist label (R1's false ball) are in the picture and the arm links in the fake TF (`gp-p2-robot-body-mask`). Still to do: fake Nav2/AMCL, `sim_game.py`, R1-like shots (longer, curving left) |
+| F3 | Offline game simulator | Partial | n/a | Basics done (branch `gp-f3-sim-basics`): `sim_run.py` runs the R1 scripts. Pin profile updated to R1's measurements. The arm, gripper, club and the wrist label (R1's false ball) are in the picture and the arm links in the fake TF (`gp-p2-robot-body-mask`). Fake Nav2 done (branch `gp-f3-fake-nav2`). Still to do: fake AMCL, `sim_game.py`, R1-like shots (longer, curving left) |
 | F4 | Asking for help (log + key press) | Robot-tested | 2026-12-03 | Prompts used throughout R1's scripts; no errors |
 | F5 | Game log (per-stroke record) | Robot-tested | 2026-12-03 | Logged R1's tracks and calibration runs (`r1_output_20261203.tgz` on branch `r1-results`) |
 | M1 | Swing speed control | Robot-tested | 2026-12-03 | Speed at impact within 1–3 % of the asked speed from 1.0 to 2.5 rad/s; the club doesn't slip. **Not measured:** 0.5, 3.0 and default speeds, and the top speed (`MAX_DOWNSWING_SPEED` stays 3.0): R2 |
@@ -530,8 +530,25 @@ if you change them.
     and `calibrate_swing.py` (it put the ball touching the club, so the sim's
     club fit came out 20 cm off). Both scripts give the right answers in the
     sim again.
+- **Fake Nav2: built** (branch `gp-f3-fake-nav2`), `devtools/sim/fake_nav.py`.
+  - `runner.run` swaps rclpy's `ActionClient` for `fake_nav.client_factory`:
+    `NavigateToPose` gets a `FakeNavClient`, anything else the real class. So
+    `goal.go_to` and the scripts run unchanged.
+  - It plans with A* on a 5 cm grid round the walls, boxes and pin, keeping the
+    base 0.32 m off them, and round the ball only if `/ball_obstacle` was
+    published in the last second. The path is thinned to straight lines.
+  - It drives at 0.3 m/s and 1 rad/s, only while the driver is in navigation
+    mode (otherwise it aborts). It stops up to 8 cm / 7° off the goal, inside
+    Nav2's tolerance, so N4 has real errors to correct. It aborts on a blocked
+    or unreachable goal, and can be cancelled.
+  - The world records `base touched ball` whenever the base overlaps the ball
+    (and pushes it out): the rules don't allow it.
+  - Tests: `tests/test_fake_nav.py` (round a box, a blocked and an unreachable
+    goal, the ball avoided only when marked, straight paths, the contact
+    event); `tests/test_sim.py` runs `go_to_goal.py` round a box, and catches
+    driving through an unmarked ball.
 - **Still to build (F3 full)**, needed from R2:
-  - fake Nav2 (`NavigateToPose`) and AMCL;
+  - fake AMCL;
   - the robot's own body and club in the camera picture, including the white
     square that R1's detector mistook for the ball, and the body hiding the
     club's impact spot, so the P2 robot-body mask and N4's blind last move can
@@ -1769,3 +1786,7 @@ Note strokes per game and every help request, with its cause.
   reachable spot 1–2.5 m from where the ball should be, with a clear line of
   sight on the obstacle map, preferring short drives, the last-seen side and
   ~1.5 m range.
+- 2026-12-05: F3 fake Nav2 (branch `gp-f3-fake-nav2`): `devtools/sim/fake_nav.py`
+  (A* round walls, boxes, pin and the marked ball; stops within Nav2's
+  tolerance, not on the goal; only in navigation mode); the sim records the
+  base touching the ball.
