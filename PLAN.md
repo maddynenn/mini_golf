@@ -26,8 +26,17 @@ Contents:
 
 **Robot sessions:** R1 ran on 2026-12-03 (`R1_Testing.md` was its guide and
 checklist). Its results, and what they changed, are in section 8 ("R1
-results"). R2 comes next; write `R2_Testing.md` for it in the same style
-before the session.
+results"). **R2 is next: `R2_Testing.md` is its guide**, checklist and sheet
+of numbers.
+
+**Where things stand (2026-12-05):** everything planned before R2 is built and
+passes the offline tests and the simulator: R1's fixes (P2 robot-body mask, P4
+tracking noise, M4 distance model), F3's fake Nav2, N1–N5, P5, P6, G2 and the
+track analysis tool. None of it has run on the robot yet. **The club has been
+replaced** by a stiffer one since R1, so R2 starts by re-checking and
+re-measuring everything that depends on the club (M2's heights, M1's speeds,
+M3's `club.yaml`, M4's calibration including the leftward bias). Next after
+R2: G3 and G4 (single strokes, R3).
 
 ## 1. The goal and the rules
 
@@ -237,12 +246,12 @@ Update this table as work progresses.
 | Arm moves that keep off the basket | `manipulation/arm.py` | Done (`MIN_LIFT` 0.86 measured in R1; `MIN_WRIST_PITCH` still a placeholder) | 2026-12-03 |
 | Ball detection (white, ball-sized, on the floor; rejects robot parts with no depth) | `perception/ball_detector.py` | Done for still frames (extended in P2) | yes |
 | Ball search: head sweep (3 tilts), 3-frame confirmation, base turns | `perception/ball_search.py` | Done; up to 3 base turns (a full circle) and the search from a hint since P6 | yes (one turn) |
-| Where to stand: club head at impact on the ball, facing the target | `game/shot.py`, `CLUB_HEAD_AT_IMPACT` | Partial (turns for the 28° bias since N2; no obstacle check yet, G2) | not checked |
+| Where to stand: club head at impact on the ball, facing the target | `game/shot.py`, `CLUB_HEAD_AT_IMPACT` | Done (turns for the swing's bias since N2; obstacle checks in G2) | not checked: R2 (`run_approach.py`) |
 | Drive to a pose with Nav2, ball marked as an obstacle (course) | `navigation/goal.py`, `navigation/ball_obstacle.py` | Done | yes |
 | Drive on odometry around the ball (test room) | `navigation/odom_drive.py` | Partial (no obstacle avoidance, lidar stop only) | yes |
 | Final approach controller | `navigation/final_approach.py` | Off (drove away from the goal on the robot, cause unknown) | failed |
-| Swing sequence (extend, club out, lower, backswing, downswing) | `manipulation/swing.py` | Partial (speed control M1 and safe lowering/tuck M2 not yet tested on the robot) | partly |
-| One shot end to end | `game/play.py`, `scripts/play.py` | Partial (one stroke, no tracking, guesses if no ball) | partly |
+| Swing sequence (extend, club out, lower, backswing, downswing) | `manipulation/swing.py` | Done (M1 speed, M2 order; any extension since N4) | 2026-12-03 (old club; re-check with the new club in R2) |
+| One shot end to end | `game/play.py`, `scripts/play.py` | Partial (the old one-shot script: one stroke, no tracking, guesses if no ball). `run_approach.py --swing` does a better one (sim only); G4/G5 replace both | partly |
 | Offline path-planning tools | `devtools/planning.py`, `launch/plan_only.launch.py` | Done | n/a |
 
 ### Work packages in this plan
@@ -254,10 +263,10 @@ Update this table as work progresses.
 | F3 | Offline game simulator | Partial | n/a | Basics done (branch `gp-f3-sim-basics`): `sim_run.py` runs the R1 scripts. Pin profile updated to R1's measurements. The arm, gripper, club and the wrist label (R1's false ball) are in the picture and the arm links in the fake TF (`gp-p2-robot-body-mask`). Fake Nav2 done (branch `gp-f3-fake-nav2`). Still to do: fake AMCL, `sim_game.py`, R1-like shots (longer, curving left) |
 | F4 | Asking for help (log + key press) | Robot-tested | 2026-12-03 | Prompts used throughout R1's scripts; no errors |
 | F5 | Game log (per-stroke record) | Robot-tested | 2026-12-03 | Logged R1's tracks and calibration runs (`r1_output_20261203.tgz` on branch `r1-results`) |
-| M1 | Swing speed control | Robot-tested | 2026-12-03 | Speed at impact within 1–3 % of the asked speed from 1.0 to 2.5 rad/s; the club doesn't slip. **Not measured:** 0.5, 3.0 and default speeds, and the top speed (`MAX_DOWNSWING_SPEED` stays 3.0): R2 |
-| M2 | Safe club lowering, tuck, "is tucked" guard | Robot-tested | 2026-12-03 | Order correct; club clears ball, base, basket, floor. Measured: swing lift 0.49 (tip 43 cm, club head ~2 cm above carpet), `MIN_LIFT` 0.86 (tip 80 cm), tuck extension could be ~0.17 (kept 0.2). **Not checked:** `MIN_WRIST_PITCH` |
-| M3 | Club head position vs arm extension (+ measuring script) | Robot-tested | 2026-12-03 | `config/club.yaml`: slope ≈ −1; at 0.2 m the head is 0.747 m right (hand formula said 0.954); face angle ~0. The ball is placed 20 cm ahead (`--ahead`), as the impact spot is hidden from the camera |
-| M4 | Swing calibration: speed to roll distance, direction scatter | Needs work | 2026-12-03 | 10-shot carpet calibration in use: distance = 1.13·speed^0.99, bias +28.5° ± 3.8°, scatter 14 %. The distance model is fixed (branch `gp-m4-distance-model`: k·speed^p replaces K·speed², which left 52 %). Still: deceleration 0.10 m/s² looks too low; re-calibrate in R2 after the club fix |
+| M1 | Swing speed control | Robot-tested | 2026-12-03 | Speed at impact within 1–3 % of the asked speed from 1.0 to 2.5 rad/s; the club doesn't slip. **Not measured:** 0.5, 3.0 and default speeds, and the top speed (`MAX_DOWNSWING_SPEED` stays 3.0): R2, with the new club (slipping too) |
+| M2 | Safe club lowering, tuck, "is tucked" guard | Robot-tested | 2026-12-03 | Order correct; club clears ball, base, basket, floor. Measured: swing lift 0.49 (tip 43 cm, club head ~2 cm above carpet), `MIN_LIFT` 0.86 (tip 80 cm), tuck extension could be ~0.17 (kept 0.2). **Not checked:** `MIN_WRIST_PITCH`. **New club:** re-check the tuck, the lowering and the club's height in R2 |
+| M3 | Club head position vs arm extension (+ measuring script) | Robot-tested | 2026-12-03 | `config/club.yaml`: slope ≈ −1; at 0.2 m the head is 0.747 m right (hand formula said 0.954); face angle ~0. The ball is placed 20 cm ahead (`--ahead`), as the impact spot is hidden from the camera. **New club:** re-run `measure_club.py` in R2 |
+| M4 | Swing calibration: speed to roll distance, direction scatter | Needs work | 2026-12-03 | 10-shot carpet calibration in use: distance = 1.13·speed^0.99, bias +28.5° ± 3.8°, scatter 14 %. The distance model is fixed (branch `gp-m4-distance-model`: k·speed^p replaces K·speed², which left 52 %). Still: deceleration 0.10 m/s² looks too low. **New club (stiffer):** re-calibrate in R2, with slower speeds; the bias may change |
 | P1 | Head control: look at a point, follow without blocking | Robot-tested | 2026-12-03 | Picture upright; look-at lands on the ball; follow kept up with every robot-hit speed. **Not measured:** the angle error. The club's impact spot can't be seen at all |
 | P2 | Ball detection rework (3D points, near the pin, fast mode) | Code ready (R1 fix) | 2026-12-03 | Fairly accurate in open floor; lost only behind obstacles or against bright white things. **A ball touching the pin was never identified**. The white square on the robot taken for the ball is fixed offline (branch `gp-p2-robot-body-mask`: the robot-body mask); check it in R2 (`debug_body.png`). Not measured: error, spread, range |
 | P3 | Pin detection and fusion with the set position | Robot-tested | 2026-12-03 | Always found within 3.5 m. **Not tested:** reading spread, a white box near the pin, push sensitivity (not needed: the pin doesn't move) |
@@ -269,11 +278,11 @@ Update this table as work progresses.
 | N3 | Viewing-spot selection | Code ready | | Branch `gp-n3-viewpoint`: `navigation/viewpoint.py`. Robot test with P6 (R2) |
 | N4 | Precise camera-based approach | Code ready | | Branch `gp-n2-n4-n5-approach`: `navigation/approach.py`, `run_approach.py`. Lines up with the ball 20 cm ahead of the club head, then 20 cm forward blind. Sim: within 0.5 cm. Test in R2 |
 | N5 | Pre-swing check | Code ready | | Branch `gp-n2-n4-n5-approach`: `game/preswing.py` (last look, blind-move odometry, lidar in the swing arc). Test in R2 (`run_approach.py --check`) |
-| N6 | Localization re-check between strokes | Not started | | |
+| N6 | Localization re-check between strokes | Not started | | Before R4 (course only); needs a fake AMCL to test offline |
 | G1 | Ball roll model (simulate a shot on the grid) | Code ready | | Branch `gp-g1-ball-model`. Tune `restitution` and check `decel` against R2/R3 logs (R1's 0.10 m/s² is doubtful) |
 | G2 | Playability, standing spot and swing arc checks, distance-to-pin field | Code ready | n/a | Branch `gp-g2-feasibility`: `game/feasibility.py`; `run_approach.py` checks the stance before driving. Pure logic: tested offline; R2 exercises it through `run_approach.py` |
-| G3 | Shot selection (sampling and scoring) | Not started | | Needs G1, G2, M4 data. R1's ±3.8° scatter is ±20 cm at 3 m: expect lay-ups |
-| G4 | One stroke end to end (`run_stroke.py`) | Not started | | |
+| G3 | Shot selection (sampling and scoring) | Not started | | Next after R2. Needs G1, G2 (done), R2's calibration. R1's ±3.8° scatter is ±20 cm at 3 m: expect lay-ups |
+| G4 | One stroke end to end (`run_stroke.py`) | Not started | | After G3; every piece it chains is built (P6, P3, G3, N2, N4, N5, M1/M2, P4, P5) |
 | G5 | Game loop (`play.py`) | Not started | | |
 
 ---
@@ -284,22 +293,33 @@ Read `README.md` (how to run), `docs/navigation.md`, `docs/robot_testing.md`
 and `docs/path_planning.md` for detail. In short:
 
 ```
-scripts/          entry points (thin wrappers): play.py, run_*.py, go_to_goal.py, ...
+scripts/          entry points (thin wrappers): play.py, run_*.py (one per behaviour: tuck, swing,
+                  look_at, detection, target_detection, track, hit_check, search, approach,
+                  line_up, obstacle_map, help), go_to_goal.py, measure_club.py,
+                  calibrate_swing.py, give_club.py, set_target.py, show_game.py,
+                  analyze_tracks.py, sim_run.py
 src/mini_golf/    the package (scripts put src/ on sys.path; nothing to install)
-  perception/     ball_detector.py (find_ball), ball_search.py (scan_for_ball)
-  navigation/     goal.py (Nav2 go_to, map_pose, world_pose), final_approach.py (off), base.py
-                  (turn_in_place, stop_base), odom_drive.py, ball_obstacle.py,
-                  localization.py
-  manipulation/   arm.py (move with basket limits), startup.py, swing.py
-  game/           course.py (config, world_frame, target_position), shot.py (shot_pose,
-                  line_up), play.py (play_hole)
-  devtools/       planning.py (offline Nav2 planner tools)
+  perception/     ball_detector.py (detect_ball, measure_ball, pin exclusion), robot_body.py
+                  (the robot-body mask), ball_search.py (scan_for_ball, find_ball_from_hint),
+                  head.py (look_at, follow), target_detector.py (the pin), tracker.py
+  navigation/     goal.py (Nav2 go_to, map_pose, world_pose), approach.py (N4), viewpoint.py
+                  (N3), drive_guard.py, odom_drive.py, ball_obstacle.py, base.py,
+                  localization.py, final_approach.py (off)
+  manipulation/   arm.py (moves with basket limits, tuck), swing.py, club.py (club.yaml model),
+                  startup.py
+  game/           course.py, shot.py (shot pose with the bias, staging, N2's drive),
+                  feasibility.py (G2), preswing.py (N5), hit.py (P5), shot_model.py (M4),
+                  ball_model.py (G1), record.py (game logs), help.py, play.py (old one-shot)
+  world/          obstacles.py (the obstacle grid and map)
+  devtools/       sim/ (the simulator, fake Nav2), track_analysis.py, planning.py
   robot_specs.py  lidar mount, robot radius, club and arm measurements
-  paths.py, ros_utils.py  file locations; run_node(), wait_for(), quaternion helpers
-launch/           mini_golf_nav.launch.py (driver, lidar, AMCL, Nav2, RViz), plan_only.launch.py
-config/           course.yaml, nav2_params.yaml, rviz/
+  paths.py, ros_utils.py  file locations, Nav2 params rewrites; run_node(), wait_for(), quaternions
+launch/           mini_golf_nav.launch.py (driver, lidar, AMCL or use_map:=false, Nav2, RViz),
+                  plan_only.launch.py
+config/           course.yaml, club.yaml, swing_calibration.yaml, nav2_params.yaml, rviz/
 assets/maps/      WVH map, keepout zones, simulator map
-tests/            pytest (run: cd ~/mini_golf && python3 -m pytest -q -p no:anyio, after sourcing ROS)
+tests/            pytest (run: cd ~/mini_golf && python3 -m pytest -q -p no:anyio, after sourcing
+                  ROS; ~2.5 min, most of it simulator runs)
 ```
 
 Facts that matter for this plan:
@@ -327,7 +347,7 @@ Facts that matter for this plan:
 - **The head camera** is mounted sideways (raw frames are rotated 90°), and
   runs at low resolution (`d435i_low_resolution.launch.py`, about 15 fps). A
   ball 3 m away is only about 10–20 px².
-- **Club geometry** is measured in `config/club.yaml` (R1): the club head is
+- **Club geometry** (for the old club; re-measured in R2 with the new one) is measured in `config/club.yaml` (R1): the club head is
   about 0.75 m right of `base_link` at extension 0.2 m and wrist yaw 0, and
   moves out 1:1 with the extension. Heights are in `robot_specs.py`, measured in
   R1: the gripper tip is 6 cm below the `joint_lift` value (the URDF's grasp
@@ -336,9 +356,10 @@ Facts that matter for this plan:
 - **The camera can't see the club's impact spot**: the robot's body is in the
   way. A ball 20 cm in front (+x) of it is visible.
 - **Test tools.** The F3 simulator (`src/mini_golf/devtools/sim/`,
-  `scripts/sim_run.py`) runs the robot scripts against a fake robot, camera
-  and lidar. It has no fake Nav2 or AMCL yet, and doesn't draw the robot's own
-  body in the camera picture.
+  `scripts/sim_run.py`) runs the robot scripts against a fake robot, camera,
+  lidar and Nav2, with the arm, club and wrist label in the picture. It has no
+  fake AMCL, and its shots don't roll or curve like R1's.
+  `scripts/analyze_tracks.py` checks the tracks in robot logs.
 
 ---
 
@@ -1634,13 +1655,14 @@ Before R1 (independent):     F1, F4, M1, M2, M3, P1, P2, P3, P4 (all of it: R1 t
                              hand-rolled balls), M4 (script + fit: R1 calibrates if time)
                              Nice to have: F3 basics (fake robot + fake camera, enough to
                              run the scripts), F2 pure part + run_obstacle_map.py, F5, G1
-Before R2:                   R1 follow-ups first: P2 robot-body mask, M4 distance model,
-                             merge r1-results, R2_Testing.md.
-                             Then F3 (fake Nav2, robot body in the image), N1, N2, N3,
-                             N4 (with the blind last move), N5, P5 (track-based), P6
-                             Also done before R2: G2 (stance checks in run_approach.py),
-                             the track analysis tool (analyze_tracks.py).
-Before R3:                   G3 (using R1/R2 calibration), G4
+Before R2 (all done):        R1 follow-ups: P2 robot-body mask, M4 distance model, P4
+                             tracking noise; F3 fake Nav2 and the robot body in the image;
+                             N1, N2, N3, N4 (with the blind last move), N5, P5 (track-based),
+                             P6; G2 (stance checks in run_approach.py); the track analysis
+                             tool; R2_Testing.md. Hardware: the new club.
+After R2:                    put R2's numbers in (R2_Testing.md section 6)
+Before R3:                   G3 (using R2's calibration), G4; nice to have: the simulator's
+                             shots made R2-like (distance curve, bias, deceleration)
 Before R4:                   G5, N6, tuning from R3 logs
 ```
 
@@ -1734,21 +1756,24 @@ Changes made on the robot: measured heights in `robot_specs.py`, the 20 cm
 placement in `measure_club.py` and `calibrate_swing.py` (`--ahead`), and
 `scripts/give_club.py`.
 
-### R2: driving and lining up (no full strokes), plus R1's leftovers
+### R2: the new club, driving and lining up (no full strokes), plus R1's leftovers
 
-Before R2: the club fix (hardware), the R1 follow-ups (P2 robot-body mask, M4
-distance model), and `R2_Testing.md`.
+**`R2_Testing.md` is the guide**: how to test everything in the simulator
+first, the setup, each test step by step, the checklist with times, and the
+numbers to record. In short, in order:
 
-| # | Script | Package |
+| # | What | Package |
 |---|---|---|
-| 1 | `run_detection.py` at 0.5–3 m: the robot-body mask (no false ball on the robot), error and spread against a tape, furthest range (R1 rows 11, 12); one try with the ball touching the pin (row 13) | P2 |
-| 2 | `run_swing.py --speed S` for 0.5, 1, 2, 3 and default, and the top speed, with the fixed club (rows 5, 6) | M1 |
-| 3 | `calibrate_swing.py --speeds 0.6 0.8 1 1.5 2 2.5 --repeats 3` with the fixed club. Add slow speeds: 1.0 rad/s already rolls 1.1 m, and short putts near the pin need less. Measure a few rest points with a tape to check the tracker and the deceleration (row 23). Afterwards: the power-law fit, and `analyze_tracks.py` on the calibration logs (the jumps against head speed; set `HEAD_MOTION_SIGMA` from it) | M4, P4 |
-| 4 | test room: `go_to_goal.py` round a box (N1) | N1 |
-| 5 | `run_approach.py` from three angles, with `--show` (tape: club face level with the ball, ~6 cm behind) and `--check` (with and without a box in the swing arc); with `test_room_driver: nav2` too if N1 worked | N2, N4, N5 |
-| 6 | `run_search.py --hint` (near, far, behind a box) | P6, N3 |
-| 7 | `run_hit_check.py` with hand-rolled balls | P5 |
-| 8 | If time: `run_target_detection.py` spread and a white box near the pin (rows 19, 20); `MIN_WRIST_PITCH` (row 3); `run_obstacle_map.py` on the course with the map | P3, M2, F2 |
+| 1 | **The new club:** `give_club.py`; `run_tuck.py`; `run_swing.py` and `--stop-before-downswing` (the club's height above the carpet, the tuck and lowering clear everything); its length and the putter head's length | M2, G2 |
+| 2 | `run_swing.py --speed S` for 0.5, 1, 2, 3 and default, and the top speed; slipping | M1 |
+| 3 | `measure_club.py` (new `config/club.yaml`) | M3 |
+| 4 | `run_detection.py`: with the club lowered, `debug_body.png` (the robot-body mask); error and spread at 0.5–3 m against a tape; furthest range; the ball touching the pin | P2 |
+| 5 | `calibrate_swing.py --speeds 0.6 0.8 1 1.5 2 2.5 --repeats 3`; tape a few rest points; then `analyze_tracks.py` on its logs | M4, P4 |
+| 6 | `go_to_goal.py` round a box with the launch's `use_map:=false` | N1 |
+| 7 | `run_approach.py`: the stance check refusing a box; from three angles, `--show` (tape) and `--check` (a box in the swing arc); with Nav2 if 6 passed | G2, N2, N4, N5 |
+| 8 | `run_search.py --hint` (near, away, behind a box) | P6, N3 |
+| 9 | `run_hit_check.py` (into, just past, well past) | P5 |
+| 10 | If time: pin spread and a white box near it; `MIN_WRIST_PITCH`; `run_track.py` behind a box; one `run_approach.py --swing` | P3, M2, P4 |
 
 ### R3: single strokes
 
@@ -1784,14 +1809,23 @@ Note strokes per game and every help request, with its cause.
   is ±3.8°, and the ball leaves ~28° left of the heading. The planner (G3)
   should prefer getting close first, and the 28° must be allowed for in every
   stance (G2, N4). If the club changes, the bias changes: re-calibrate.
+- **The new club.** It is stiffer than R1's. Everything measured with the old
+  one may change: the club's height above the floor at the swing (the swing
+  lift), `config/club.yaml`, the speed-to-distance curve and the ~28° leftward
+  bias (which came from the club staying in contact through an arc). R2
+  re-measures all of these before anything that depends on them.
+- **Guessed geometry, to measure in R2:** the putter head's length
+  (`feasibility.CLUB_TOE`, 5 cm), and the shortest arm extension whose swing
+  clears the base (`approach.SWING_EXTENSION_RANGE`, from 0.10 m).
 - **Distance model.** K·speed² fitted R1's shots badly (52 % scatter); the
   power law k·speed^p brings it to 14 %. That is still about ±40 cm at 2.8 m,
   so long shots stay rough.
 - **The impact spot is hidden from the camera.** The last ~20 cm of the
   approach is blind (odometry only), and the pre-swing check can't see the ball
   at the club (N4, N5).
-- **False balls on the robot's body.** A white square on the robot was taken
-  for the ball in R1 (P2 follow-up).
+- **False balls on the robot's body.** A white square on the robot (an ArUco
+  marker on the wrist) was taken for the ball in R1. The robot-body mask
+  (P2) handles it offline; R2 checks it on the robot (`debug_body.png`).
 - **Tracking a fast ball** at about 15 fps with a camera whose head moves
   slowly, and can't move at all until the downswing has finished (one driver
   goal at a time, see P4). Mitigations: aim the head ahead of the shot before
@@ -1912,3 +1946,8 @@ Note strokes per game and every help request, with its cause.
 - 2026-12-05: Track analysis tool (branch `gp-track-analysis`):
   `scripts/analyze_tracks.py` reports how jumpy the logged tracks are and
   fits `HEAD_MOTION_SIGMA` from the head data P4 logs.
+- 2026-12-05: Plan brought up to date before R2: the status of every
+  package, the codebase summary, the order of work, R2's outline (section
+  8), and the risks (the new, stiffer club; geometry still guessed).
+  `R2_Testing.md` written: the R2 guide, including re-measuring everything
+  that depends on the club.

@@ -249,4 +249,5 @@ More detail:
 - [docs/simulator.md](docs/simulator.md): running the robot scripts against a simulated robot
 - [docs/robot_testing.md](docs/robot_testing.md): step-by-step checks on the robot
 - [PLAN.md](PLAN.md): the plan for a full autonomous game, and what's done so far
-- [R1_Testing.md](R1_Testing.md): testing the new behaviours, without and with the robot (first session checklist)
+- [R2_Testing.md](R2_Testing.md): the next robot session (R2): testing everything built since R1, without and with the robot, re-measuring the new club, the checklist and the numbers to record
+- [R1_Testing.md](R1_Testing.md): the first robot session's guide (kept as a record; its results are in `PLAN.md` section 8)
