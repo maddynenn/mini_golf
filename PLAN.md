@@ -265,7 +265,7 @@ Update this table as work progresses.
 | P6 | Ball search from a hint | Not started | | Needs P1 |
 | N1 | Nav2 in the test room (no map, odom frame) | Not started | | Fallback: odom_drive |
 | N2 | Staging pose and rough drive, tuck guard | Not started | | |
-| N3 | Viewing-spot selection | Not started | | Needs F2 |
+| N3 | Viewing-spot selection | Code ready | | Branch `gp-n3-viewpoint`: `navigation/viewpoint.py`. Robot test with P6 (R2) |
 | N4 | Precise camera-based approach | Not started | | Needs M3, P1, P2. After R1: lines up with the ball ~20 cm ahead of the club head (the impact spot is hidden), then moves forward blind |
 | N5 | Pre-swing check | Not started | | After R1: the ball can't be re-checked at the club head by camera |
 | N6 | Localization re-check between strokes | Not started | | |
@@ -1286,20 +1286,31 @@ if you change them.
 
 #### N3. Viewing-spot selection
 
-- **Build:** `navigation/viewpoint.py`, pure logic.
-  - `choose_viewpoint(world, point, robot_pose)` returns a reachable pose that:
-    - is free for the robot footprint, with margin;
-    - is 1.0–2.5 m from the point, with a clear line of sight from the head to
-      the point (`segment_clear` at camera height ignores low things, but all
-      obstacles are taller than the lidar, so use the 2D grid);
-    - prefers poses close to the robot and close to the last-seen point, facing
-      it.
-  - Sample candidates on rings around the point and score them. If the
-    last-seen point itself is fine, use a pose near it (as agreed: a reference,
-    not a requirement).
-- **Offline test:** unit tests on synthetic grids (a point behind a box, a point
-  in a corner, a point in open floor).
-- **Robot test:** with P6 in R2.
+- **Built** (branch `gp-n3-viewpoint`): `navigation/viewpoint.py`, pure logic.
+  - `choose_viewpoint(grid, point, robot_pose, last_seen=None)` returns a
+    `Viewpoint(x, y, yaw, range, score, reason)` facing the point, or None
+    (then ask for help). `point` is where the ball should be (the tracker's
+    predicted rest); `grid` is F2's `ObstacleGrid`.
+  - A spot must be:
+    - free for the base (robot radius 0.27 m + 0.1 m);
+    - reachable: in the same free area as the robot (a flood fill of where
+      the base fits; skipped if the robot's own cell doesn't fit);
+    - 1.0–2.5 m from the point;
+    - with a clear line of sight on the grid, ending 5 cm short of the point
+      (the ball may lie against a wall). Every obstacle is at least as tall
+      as the lidar and the map doesn't know how tall, so any obstacle on the
+      line blocks it.
+  - If the robot's own pose works, it stays. Otherwise candidates on rings
+    round the point (every 0.25 m and 10°) are scored: 1.0 per m driven, 0.5
+    per m from the last-seen point (a reference, as agreed), and 1.5 per m away
+    from 1.5 m range (a sure view is worth a slightly longer drive).
+- **Offline test** (done, `tests/test_viewpoint.py`): already in view (stays);
+  too far (drives towards it, stops near 1.5 m); behind a box (sees round
+  it); in a corner; the last-seen point picks the side; a closed pen and an
+  unreachable far side (None); the robot squeezed against a wall; on a grid
+  built from the simulated lidar (only the box's near face), the spot sees
+  round the real box; under 1 s.
+- **Robot test:** with P6 in R2 (`run_search.py --hint`, behind a box).
 
 #### N4. Precise camera-based approach
 
@@ -1754,3 +1765,7 @@ Note strokes per game and every help request, with its cause.
   the smoothed track (close pass, a bounce near the pin, or lost at the pin
   and not found), asks the person when unsure; `run_hit_check.py` and a
   `hit_check` sim scenario (4 of 4 right).
+- 2026-12-05: N3 (branch `gp-n3-viewpoint`): `navigation/viewpoint.py` picks a
+  reachable spot 1–2.5 m from where the ball should be, with a clear line of
+  sight on the obstacle map, preferring short drives, the last-seen side and
+  ~1.5 m range.
