@@ -134,8 +134,17 @@ def test_approach_then_swing_hits_the_ball():
     assert "'hit'" in _events(out), out[-500:]
 
 
+def test_box_in_the_swing_arc_is_caught_before_driving():
+    """G2's stance check sees the box on the lidar map and doesn't drive."""
+    code, out = sim_run('--speed', '5', '--scenario', 'arc_box', *APPROACH, timeout=400)
+    assert 'Stance: an obstacle in the swing arc' in out and 'Not driving' in out, out[-2000:]
+    assert 'robot (0.000, 0.000' in out, out[-300:]
+
+
 def test_box_in_the_swing_arc_calls_the_swing_off():
-    code, out = sim_run('--speed', '5', '--scenario', 'arc_box', *APPROACH, '--swing', '2.0', timeout=400)
+    """Without the stance check, N5 still refuses at the last moment."""
+    code, out = sim_run('--speed', '5', '--scenario', 'arc_box', *APPROACH, '--swing', '2.0',
+                        '--no-stance-check', timeout=400)
     assert 'swing arc' in out and 'called off by the pre-swing check' in out, out[-2000:]
     assert 'hit' not in _events(out), out[-500:]
 

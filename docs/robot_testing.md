@@ -398,7 +398,9 @@ Check on the floor that it didn't touch the ball on the way.
 python3 ~/mini_golf/scripts/run_approach.py [--ball X Y] [--target X Y] [--check] [--show]
 ```
 
-It finds the ball (or takes `--ball`), drives to the **staging pose** 0.5 m back
+It finds the ball (or takes `--ball`), checks the stance on the lidar's obstacle map
+(`Stance: ok`, or `Stance: no room for the base at ...` / `an obstacle in the swing
+arc ...` and it stops: `--no-stance-check` skips it), drives to the **staging pose** 0.5 m back
 from the shot pose with the club tucked (Nav2 with the ball marked as an obstacle,
 or odometry round it: `test_room_driver` in `config/course.yaml`, or `--driver`),
 then lines up in small steps: `approach N: ball (...) in base_link, heading ... off,

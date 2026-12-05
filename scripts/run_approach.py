@@ -16,7 +16,10 @@ the head camera (ros2 launch stretch_core d435i_low_resolution.launch.py).
 What happens:
 1. The shot pose for a straight shot (shot.shot_pose: the club head on the
    ball, the robot facing ~28 deg right of the target for the swing's leftward
-   bias) and its staging pose (0.5 m back along the heading).
+   bias) and its staging pose (0.5 m back along the heading). The stance is
+   checked on the obstacle map (game/feasibility.py, G2: room for the base at
+   the shot, pre-impact and staging poses, nothing in the swing arc); if it
+   fails, it stops and says why (--no-stance-check to skip).
 2. N2: drive there with the club tucked (Nav2 with the ball marked as an
    obstacle, or odometry round it).
 3. N4: turn, set the arm extension and step forward or back, re-measuring the
@@ -40,7 +43,7 @@ import math
 
 import _paths  # noqa: F401  (makes mini_golf importable)
 
-from mini_golf.game import course, preswing, shot
+from mini_golf.game import course, feasibility, preswing, shot
 from mini_golf.game.help import prompt
 from mini_golf.game.record import GameRecord
 from mini_golf.manipulation import arm, club, swing
@@ -73,7 +76,8 @@ def show(node, result):
     swing.follow_through(node)
 
 
-def run(node, given_ball, given_target, do_show, do_check, driver, blind, swing_speed=None):
+def run(node, given_ball, given_target, do_show, do_check, driver, blind, swing_speed=None,
+        stance_check=True):
     log = node.get_logger()
     ball_detector.setup(node)
     goal.setup(node)
@@ -96,7 +100,20 @@ def run(node, given_ball, given_target, do_show, do_check, driver, blind, swing_
     rec.stroke(ball=ball, target=target, shot_pose=pose, staging=shot.staging_pose(pose),
                driver='nav2' if course.uses_nav2() else 'odom_drive')
 
-    ok, why = shot.drive_to_staging(node, ball, pose)
+    grid = None
+    if stance_check:
+        grid = ball_search.obstacle_grid(node, frame)
+        st = feasibility.stance(grid, ball, math.atan2(target[1] - ball[1], target[0] - ball[0]))
+        rec.update(stance_ok=st.ok, stance_problems=st.problems)
+        if not st.ok:
+            for p in st.problems:
+                log.error(f'Stance: {p}')
+            log.error('Not driving: this straight shot can\'t be played from here (G3 would pick '
+                      'another direction); move the ball or the obstacle, or --no-stance-check')
+            rec.finish(result='bad stance', problems=st.problems)
+            return False
+        log.info('Stance: ok (room for the base, nothing in the swing arc)')
+    ok, why = shot.drive_to_staging(node, ball, pose, grid)
     rec.event('staging', ok=ok, reason=why, pose=goal.world_pose(node, frame))
     if not ok:
         log.error(f'Staging failed: {why}')
@@ -154,6 +171,8 @@ if __name__ == '__main__':
                    help="test room: override course.yaml's test_room_driver")
     p.add_argument('--no-blind', action='store_true', help="don't make the blind move at the end")
     p.add_argument('--swing', type=float, metavar='S', help='then swing at S rad/s (sim, or R3)')
+    p.add_argument('--no-stance-check', action='store_true', help="don't check the stance (G2) first")
     a = p.parse_args()
     run_node('approach_test', run, tuple(a.ball) if a.ball else None,
-             tuple(a.target) if a.target else None, a.show, a.check, a.driver, not a.no_blind, a.swing)
+             tuple(a.target) if a.target else None, a.show, a.check, a.driver, not a.no_blind, a.swing,
+             not a.no_stance_check)

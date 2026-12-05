@@ -271,7 +271,7 @@ Update this table as work progresses.
 | N5 | Pre-swing check | Code ready | | Branch `gp-n2-n4-n5-approach`: `game/preswing.py` (last look, blind-move odometry, lidar in the swing arc). Test in R2 (`run_approach.py --check`) |
 | N6 | Localization re-check between strokes | Not started | | |
 | G1 | Ball roll model (simulate a shot on the grid) | Code ready | | Branch `gp-g1-ball-model`. Tune `restitution` and check `decel` against R2/R3 logs (R1's 0.10 m/s² is doubtful) |
-| G2 | Playability, standing spot and swing arc checks, distance-to-pin field | Not started | | Needs F2. Stance must allow for the 28° bias and the measured 0.75 m club offset |
+| G2 | Playability, standing spot and swing arc checks, distance-to-pin field | Code ready | n/a | Branch `gp-g2-feasibility`: `game/feasibility.py`; `run_approach.py` checks the stance before driving. Pure logic: tested offline; R2 exercises it through `run_approach.py` |
 | G3 | Shot selection (sampling and scoring) | Not started | | Needs G1, G2, M4 data. R1's ±3.8° scatter is ±20 cm at 3 m: expect lay-ups |
 | G4 | One stroke end to end (`run_stroke.py`) | Not started | | |
 | G5 | Game loop (`play.py`) | Not started | | |
@@ -1514,21 +1514,40 @@ if you change them.
 
 #### G2. Playability, stance and swing arc checks, distance-to-pin field
 
-- **Build:** `game/feasibility.py`, pure logic.
-  - `stance_ok(world, ball, direction)`: the shot pose for that direction (M3,
-    nominal extension; facing the direction minus M4's bias, ~28° right of it,
-    with the ball ~0.75 m to the right) is free for the footprint (radius 0.27 m + margin), the
-    staging pose is free, the pre-impact pose (N4, 0.2 m back) is free, and
-    the swing arc is free. (`shot.shot_pose` allows for the bias since N2.)
-  - `playable(world, ball)`: at least one direction, out of K evenly spaced (for
-    example 36), has `stance_ok` and isn't pointing straight into a wall.
-  - `distance_field(world, target)`: the shortest ball-path distance from every
-    free cell to the pin, with ball-radius clearance (Dijkstra on the grid).
-    Used to score how good a rest position is ("closer by ball path, not just in
-    a straight line").
-- **Offline test:** unit tests on grids: open floor is playable; a ball 3 cm
-  from a wall can't be hit away from the wall in most directions; a corner
-  pocket isn't playable; the distance field goes round a wall.
+- **Built** (branch `gp-g2-feasibility`): `game/feasibility.py`, pure logic, on
+  F2's `ObstacleGrid`.
+  - `stance(grid, ball, direction, extension=None)` returns `Stance(ok, pose,
+    problems)`. The pose is `shot.shot_pose_for` (facing the direction minus
+    the 28° bias, the measured club head on the ball). It's ok if:
+    - the base fits (0.27 + 0.05 m) at the shot, pre-impact and staging poses,
+      and the line from staging to shot pose is clear (N4 drives it);
+    - nothing is within 3 cm of the club's sweep: round the wrist yaw axis,
+      out to the reach + `CLUB_TOE` (0.05 m: the putter head reaches past the
+      ball's centre; **a guess, measure in R2**), from the backswing to the
+      follow-through.
+  - `playable(grid, ball)` returns `Playability(ok, directions, why)`: the
+    directions (of 36) with an ok stance and a free run of 0.3 m for the ball
+    (not straight into a wall), or why not (counted by reason).
+  - `distance_field(grid, target)` returns a `DistanceField`;
+    `value(x, y)` is the shortest ball path (m, keeping the ball's radius off
+    obstacles; 8-connected Dijkstra with SciPy) to touching the target, inf if
+    it can't get there. About 0.2 s for the test room's 20 × 20 m grid.
+  - `scripts/run_approach.py` checks the straight shot's stance on the lidar
+    map before driving, and stops with the reasons if it fails
+    (`--no-stance-check` skips it). The obstacle map comes from
+    `ball_search.obstacle_grid`; `shot.drive_to_staging` gets it too.
+- **Offline test** (done, `tests/test_feasibility.py`): open floor (ok, all
+  36 directions); a box in the swing arc and one at the staging pose; a ball
+  3 cm from a wall: nothing within 60° of straight away from the wall, fewer
+  than a third of the directions (the club's toe would hit the wall; in
+  practice 1 of 36); a corner pocket isn't playable; a ball inside an
+  obstacle; the distance field goes round a wall's end (and matches the path
+  over it), beside the pin ≈ the straight distance, a closed pen is inf;
+  speed. In the sim: `run_approach.py` in `arc_box` stops at the stance
+  check without driving; `approach` passes it.
+- **Robot:** through `run_approach.py` in R2 (a box near the ball: the stance
+  check should refuse before driving). Measure the putter head's length for
+  `CLUB_TOE`.
 
 #### G3. Shot selection
 
@@ -1871,3 +1890,7 @@ Note strokes per game and every help request, with its cause.
   sweep; ask for help); `scan_for_ball` turns up to a full circle; P5's look
   after a lost track uses it; `run_search.py`; sim scenarios `search_hidden`,
   `search_open`.
+- 2026-12-05: G2 (branch `gp-g2-feasibility`): `game/feasibility.py` (stance
+  with base room at three poses and the club's sweep including its toe;
+  playable directions; distance to the pin by ball path); `run_approach.py`
+  checks the stance before driving.
