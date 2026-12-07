@@ -19,7 +19,7 @@ INCH = 0.0254          # m
 # value. (The URDF's grasp center, 0.102 m above the lift, put the club 16 cm too
 # low and it hit the floor.)
 GRIPPER_TIP_ABOVE_LIFT = 0.27 - 0.330  # m (= -0.060)
-SWING_TIP_HEIGHT = 0.43        # m, gripper tip above the floor at the swing (measured: club just clears)
+SWING_TIP_HEIGHT = 0.385        # m, gripper tip above the floor at the swing (measured: club just clears)
 TUCK_MIN_TIP_HEIGHT = 0.80     # m, lowest gripper tip at which the club clears the basket when tucking
 
 # From the robot's exported URDF, with the wrist straight out (yaw 0):
