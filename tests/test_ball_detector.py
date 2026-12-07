@@ -90,7 +90,8 @@ def test_find_ball_on_floor():
 def test_find_ball_rejects_wrong_size_then_finds_ball():
     u, v, rad, z = ball_on_floor(-0.2, 0.15)
     bgr, depth = frames([(100, 60, rad * 4, z), (u, v, rad, z)])  # too big for its depth
-    x, y = detection.find_ball(make_node(bgr, depth))
+    # body=False: no robot under this camera (the base check would take the ball for it)
+    x, y = detection.find_ball(make_node(bgr, depth), body=False)
     assert (x, y) == pytest.approx((-0.2, 0.15), abs=0.01)
 
 
@@ -211,7 +212,7 @@ def test_measure_ball_median_and_spread(monkeypatch):
     readings = iter([(1.00, 2.00), None, (1.02, 2.00), (0.99, 2.01), (1.01, 1.99)])
     monkeypatch.setattr(detection, 'wait_for_fresh_frames', lambda node, timeout: True)
 
-    def fake_detect(node, frame, roi, exclude, quiet):
+    def fake_detect(node, frame, roi, exclude, quiet, **kw):
         r = next(readings)
         return None if r is None else detection.Detection(r[0], r[1], R, 0, 0, 1.0, 1.0, frame)
 

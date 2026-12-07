@@ -398,7 +398,15 @@ Check on the floor that it didn't touch the ball on the way.
 python3 ~/mini_golf/scripts/run_approach.py [--ball X Y] [--target X Y] [--check] [--show]
 ```
 
-It finds the ball (or takes `--ball`), checks the stance on the lidar's obstacle map
+It first finds the pin near the target and ignores its white pixels from then on
+(`Pin at (...)`; `--no-pin` if there's none). It checks the ball with the camera
+before moving: with `--ball X Y` it takes the ball it sees nearest that spot, within
+40 cm (`Ball checked: at (...), N cm from --ball`), and stops if there's none; without
+`--ball` it stops if more than one ball-like thing is in view (`Not driving: 2
+ball-like things in view: (...), (...)`): take the others away, or say which with
+`--ball`. During the small moves it only accepts a ball close to where it should be,
+refuses a move that would bring the base near the ball, and keeps the moves within
+0.8 m of where they started. It then checks the stance on the lidar's obstacle map
 (`Stance: ok`, or `Stance: no room for the base at ...` / `an obstacle in the swing
 arc ...` and it stops: `--no-stance-check` skips it), drives to the **staging pose** 0.5 m back
 from the shot pose with the club tucked (Nav2 with the ball marked as an obstacle,

@@ -276,7 +276,7 @@ Update this table as work progresses.
 | N1 | Nav2 in the test room (no map, odom frame) | Code ready | | Branch `gp-n1-test-room-nav2`: launch `use_map:=false`, `course.yaml test_room_driver`. Test in R2. Fallback: odom_drive (the default) |
 | N2 | Staging pose and rough drive, tuck guard | Code ready | | Branch `gp-n2-n4-n5-approach` (with N4, N5): `shot.staging_pose`, `drive_to_staging`; the shot pose turns for the 28° bias. Test in R2 (`run_approach.py`) |
 | N3 | Viewing-spot selection | Code ready | | Branch `gp-n3-viewpoint`: `navigation/viewpoint.py`. Robot test with P6 (R2) |
-| N4 | Precise camera-based approach | Code ready | | Branch `gp-n2-n4-n5-approach`: `navigation/approach.py`, `run_approach.py`. Lines up with the ball 20 cm ahead of the club head, then 20 cm forward blind. Sim: within 0.5 cm. Test in R2 |
+| N4 | Precise camera-based approach | Needs work → fixed offline | 2026-12-05 (failed) | Branch `gp-n2-n4-n5-approach`: `navigation/approach.py`, `run_approach.py`. R2 (3.7): chased white things that weren't the ball and once drove over it; fixed on branch `gp-approach-fixes` (the pin ignored, the ball checked before driving, looks only near where the ball should be, safety along each move, a cap on travel, every move logged). Re-test in R3 |
 | N5 | Pre-swing check | Code ready | | Branch `gp-n2-n4-n5-approach`: `game/preswing.py` (last look, blind-move odometry, lidar in the swing arc). Test in R2 (`run_approach.py --check`) |
 | N6 | Localization re-check between strokes | Not started | | Before R4 (course only); needs a fake AMCL to test offline |
 | G1 | Ball roll model (simulate a shot on the grid) | Code ready | | Branch `gp-g1-ball-model`. Tune `restitution` and check `decel` against R2/R3 logs (R1's 0.10 m/s² is doubtful) |
@@ -1473,6 +1473,48 @@ if you change them.
   - Also note: whether extensions near 0.10 m keep the club's arc clear of the
     base (`SWING_EXTENSION_RANGE`), and how many looks it takes.
 
+- **R2 result (2026-12-05): failed, then fixed offline** (branch
+  `gp-approach-fixes`). The stance refusals (a box in the swing path) worked.
+  What went wrong (the ball at about (1.5, −0.7), the pin at the target (2.5, 0)):
+  - with Nav2 and the ball found by the camera: after staging, the corrections
+    went after "a ball far away", then back towards the real one, endlessly
+    (stopped with Ctrl-C);
+  - with odometry: the first look found something on the left, (1.02, 0.82),
+    the robot drove to its staging pose, and "ball not seen";
+  - with `--ball 1.5 -1.0` (30 cm off): `--ball` was trusted, so the staging
+    pose and the spot marked for Nav2 were for the wrong place, and the robot
+    drove over the real ball during staging; a look then took something 2 m
+    away for the ball;
+  - one run "saw" a ball 0.32 m behind `base_link`, under the base's back.
+
+  The detector takes the first blob that passes its checks, so anything white
+  and ball-sized on the floor can win, and the approach trusted every look and
+  every `--ball`. Fixes:
+  - `ball_detector.detect_balls` (every candidate), `detect_ball(near=,
+    near_radius=)` (the one nearest where the ball should be),
+    `measure_ball(near=, ...)`, and `ball_candidates()` (the ball-like things
+    in view over several frames);
+  - `run_approach.py` finds the pin first (camera and lidar) and ignores it
+    (`--no-pin`); checks the ball with the camera before moving (with
+    `--ball`, the nearest within 40 cm, else it stops); without `--ball`,
+    stops and lists them if several ball-like things are in view;
+  - `approach.align(..., exclude=)`: every look ignores the pin and takes only
+    a ball within 40 cm of the hint (first look) or 15 cm of where the last
+    look and the moves since put it; otherwise it stops ("the ball isn't where
+    it should be") instead of chasing; translations and sidesteps are refused
+    if the base would pass within 0.45 m of the ball anywhere along them
+    (`path_clearance`); the moves may not take the base more than 0.8 m from
+    where the approach started; every look and correction is kept in
+    `AlignResult.steps` (in the game log);
+  - `robot_body.in_base` also rejects detections inside a box covering the
+    base's footprint (`BASE_BOX`, reaching 0.42 m behind `base_link`);
+  - the simulator has white floor decoys (`World(decoys=)`), and scenarios
+    `approach_r2` (R2's layout: the ball, the pin, two scraps where R2's false
+    balls were) and `approach_pin`. In them: with the pin in view it lines up;
+    with the scraps and no `--ball` it stops and lists them; with `--ball 1.5
+    -1.0` it finds the real ball 30 cm away, lines up on it and never touches
+    it. Tests: `tests/test_approach_fixes.py`, `tests/test_sim.py`.
+
 #### N5. Pre-swing check
 
 - **Built** (branch `gp-n2-n4-n5-approach`): `game/preswing.py`.
@@ -1951,3 +1993,11 @@ Note strokes per game and every help request, with its cause.
   8), and the risks (the new, stiffer club; geometry still guessed).
   `R2_Testing.md` written: the R2 guide, including re-measuring everything
   that depends on the club.
+- 2026-12-07: R2 (2026-12-05) ran to 3.6; 3.7 failed (the approach chased white
+  things that weren't the ball, and a wrong `--ball` made it drive over the
+  ball). Fixed on branch `gp-approach-fixes`: the pin ignored, the ball checked
+  with the camera before driving, several ball-like things stop it, looks only
+  near where the ball should be, safety along each move and a travel cap,
+  every move logged; a base footprint box for detections under the robot; sim
+  decoys and R2's layout as scenarios. R2's other results are on branch
+  `r2-results` (not merged yet).

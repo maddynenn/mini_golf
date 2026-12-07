@@ -34,6 +34,7 @@ floor or carpet.
 Test it on its own with scripts/run_detection.py. The target (the pin) is not
 detected yet: its position is set in config/course.yaml.
 """
+import math
 import os
 import time
 from collections import namedtuple
@@ -193,8 +194,30 @@ def find_ball(node, frame=None, roi=None, exclude=(), quiet=False, body=ROBOT_BO
     return None if d is None else (d.x, d.y)
 
 
-def detect_ball(node, frame=None, roi=None, exclude=(), quiet=False, body=ROBOT_BODY_MASK):
+def detect_ball(node, frame=None, roi=None, exclude=(), quiet=False, body=ROBOT_BODY_MASK,
+                near=None, near_radius=None):
     """The best golf-ball candidate in the latest frames, as a Detection, or None.
+    Without near: the first candidate that passes every check (biggest blob first).
+    near: (x, y) in frame where the ball should be: the candidate nearest it,
+    and only within near_radius (m) if given. See detect_balls() for the rest.
+    """
+    if near is None:
+        found = detect_balls(node, frame, roi, exclude, quiet, body, limit=1)
+        return found[0] if found else None
+    found = detect_balls(node, frame, roi, exclude, quiet, body)
+    if not found:
+        return None
+    best = min(found, key=lambda d: math.hypot(d.x - near[0], d.y - near[1]))
+    if near_radius is not None and math.hypot(best.x - near[0], best.y - near[1]) > near_radius:
+        return None
+    return best
+
+
+def detect_balls(node, frame=None, roi=None, exclude=(), quiet=False, body=ROBOT_BODY_MASK,
+                 limit=None):
+    """Every golf-ball candidate in the latest frames that passes the checks
+    (biggest blob first, at most MAX_CANDIDATES blobs looked at, or limit found),
+    as Detections. Several means several ball-like things are in view.
 
     frame: frame to report in (default FLOOR_FRAME); its z = 0 must be the floor
         (map, odom and base_link all are).
@@ -211,7 +234,7 @@ def detect_ball(node, frame=None, roi=None, exclude=(), quiet=False, body=ROBOT_
     info = node.depth_info
     if color_msg is None or depth_msg is None or info is None:
         node.get_logger().warn('find_ball: no camera data yet')
-        return None
+        return []
 
     bgr = _bridge.imgmsg_to_cv2(color_msg, desired_encoding='bgr8')
     depth = _bridge.imgmsg_to_cv2(depth_msg, desired_encoding='passthrough')
@@ -228,13 +251,14 @@ def detect_ball(node, frame=None, roi=None, exclude=(), quiet=False, body=ROBOT_
     if exclude:
         tf = lookup(node, frame, camera_frame, depth_msg.header.stamp)
         if tf is None:
-            return None
+            return []
         mask = _remove_excluded(mask, depth, info, sx, sy, transform_matrix(tf), exclude)
     if body:
         body_px = robot_body_mask(node, camera_frame, depth_msg.header.stamp, info, sx, sy,
                                   mask.shape[1], mask.shape[0])
         if body_px is not None:
             mask[body_px > 0] = 0
+    found = []
     for u, v, radius_px in _find_ball_blobs(node, bgr, mask, quiet):
         # The blob pixel is in the colour image; sample depth at the matching
         # pixel (scaled in case depth and colour differ in resolution). Shrink
@@ -258,7 +282,7 @@ def detect_ball(node, frame=None, roi=None, exclude=(), quiet=False, body=ROBOT_
         point_cam = _surface_to_center(point_cam, BALL_RADIUS)   # front face -> ball centre
         point_floor = _to_floor_frame(node, point_cam, camera_frame, frame, depth_msg.header.stamp)
         if point_floor is None:
-            return None                          # TF is broken; other blobs won't help
+            return found                         # TF is broken; other blobs won't help
 
         height = point_floor[2]
         if not MIN_BALL_HEIGHT <= height <= MAX_BALL_HEIGHT:
@@ -272,9 +296,10 @@ def detect_ball(node, frame=None, roi=None, exclude=(), quiet=False, body=ROBOT_
                 continue
 
         info_log(f'find_ball: ball at ({point_floor[0]:.2f}, {point_floor[1]:.2f}) in {frame}')
-        return Detection(point_floor[0], point_floor[1], point_floor[2], u, v, radius_px, z, frame)
-
-    return None
+        found.append(Detection(point_floor[0], point_floor[1], point_floor[2], u, v, radius_px, z, frame))
+        if limit is not None and len(found) >= limit:
+            break
+    return found
 
 
 def robot_body_mask(node, camera_frame, stamp, info, sx, sy, width, height):
@@ -334,23 +359,50 @@ BallMeasurement = namedtuple('BallMeasurement', 'x y spread count')
 MEASURE_FRAME_TIMEOUT = 3.0     # s to wait for each fresh frame
 
 
-def measure_ball(node, frame=None, n=5, min_count=None, exclude=(), roi=None):
+def measure_ball(node, frame=None, n=5, min_count=None, exclude=(), roi=None, near=None,
+                 near_radius=None):
     """Detect the ball on n fresh frames and return a BallMeasurement (median
     position and spread), or None if it was seen on fewer than min_count of
-    them (default: more than half). For precise, still-ball positions."""
+    them (default: more than half). For precise, still-ball positions.
+    near, near_radius: as detect_ball() (the candidate nearest where it should be)."""
     min_count = n // 2 + 1 if min_count is None else min_count
     points = []
     for _ in range(n):
         if not wait_for_fresh_frames(node, MEASURE_FRAME_TIMEOUT):
             node.get_logger().warn('measure_ball: no fresh camera frame')
             continue
-        d = detect_ball(node, frame, roi, exclude, quiet=True)
+        d = detect_ball(node, frame, roi, exclude, quiet=True, near=near, near_radius=near_radius)
         if d is not None:
             points.append((d.x, d.y))
     if len(points) < min_count:
         node.get_logger().info(f'measure_ball: ball seen on {len(points)} of {n} frames')
         return None
     return summarise(points)
+
+
+CLUSTER_DIST = 0.10          # m: candidates closer than this on different frames are one thing
+
+
+def ball_candidates(node, frame=None, n=5, exclude=(), min_count=None):
+    """The ball-like things in view: every candidate on n fresh frames, grouped
+    into places (within CLUSTER_DIST). [(x, y, count)], most often seen first;
+    only places seen on at least min_count frames (default: more than half)."""
+    min_count = n // 2 + 1 if min_count is None else min_count
+    groups = []                                   # [[sum_x, sum_y, count]]
+    for _ in range(n):
+        if not wait_for_fresh_frames(node, MEASURE_FRAME_TIMEOUT):
+            continue
+        for d in detect_balls(node, frame, None, exclude, quiet=True):
+            for g in groups:
+                if math.hypot(g[0] / g[2] - d.x, g[1] / g[2] - d.y) < CLUSTER_DIST:
+                    g[0] += d.x
+                    g[1] += d.y
+                    g[2] += 1
+                    break
+            else:
+                groups.append([d.x, d.y, 1])
+    out = [(g[0] / g[2], g[1] / g[2], g[2]) for g in groups if g[2] >= min_count]
+    return sorted(out, key=lambda c: -c[2])
 
 
 def summarise(points):

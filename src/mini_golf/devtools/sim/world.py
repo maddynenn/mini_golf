@@ -42,17 +42,20 @@ PIN_RADIUS_AT_BALL = pin_radius(BALL_RADIUS)   # where the ball touches it (~4.3
 
 class World:
     def __init__(self, room=(-2.0, 6.0, -3.0, 3.0), robot=(0.0, 0.0, 0.0), ball=None, pin=None,
-                 boxes=(), decel=ROLL_DECEL, hand_roll=(0.8, 0.0)):
+                 boxes=(), decel=ROLL_DECEL, hand_roll=(0.8, 0.0), decoys=()):
         """room: (x_min, x_max, y_min, y_max) walls. robot: base (x, y, yaw).
         ball, pin: (x, y) or None. boxes: [(x, y, radius, height)] (round boxes).
         hand_roll: velocity (vx, vy in the robot's frame) the "person" rolls the
-        ball at when a script asks for it."""
+        ball at when a script asks for it. decoys: [(x, y, radius)] flat white
+        things on the floor (paper scraps, tape) that look like a ball to the
+        camera: R2's false balls."""
         self.lock = threading.RLock()
         self.room = room
         self.base = list(robot)
         self.ball = None if ball is None else [ball[0], ball[1], 0.0, 0.0]
         self.pin = None if pin is None else list(pin)
         self.boxes = [tuple(b) for b in boxes]
+        self.decoys = [tuple(d) for d in decoys]
         self.decel = decel
         self.hand_roll = hand_roll
         self.cmd_vel = (0.0, 0.0)
@@ -169,4 +172,4 @@ class World:
         with self.lock:
             return {'base': tuple(self.base), 'ball': None if self.ball is None else tuple(self.ball),
                     'pin': None if self.pin is None else tuple(self.pin), 'boxes': list(self.boxes),
-                    'room': self.room}
+                    'room': self.room, 'decoys': list(self.decoys)}

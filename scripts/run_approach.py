@@ -14,6 +14,13 @@ the head camera (ros2 launch stretch_core d435i_low_resolution.launch.py).
     python3 ~/mini_golf/scripts/run_approach.py --swing 1.5     # then swing (sim, or R3: not R2)
 
 What happens:
+0. The pin is found near the target (camera and lidar) and its white pixels are
+   ignored from then on (--no-pin if there is no pin). The ball is checked with
+   the camera before anything moves: with --ball, the ball nearest that spot
+   within 40 cm (--ball is a hint, not the truth: in R2 a --ball 30 cm off made
+   the robot drive over the real ball); without, whatever ball-like thing is in
+   view (searching if nothing is). If several ball-like things are in view it
+   stops and lists them: say which with --ball X Y.
 1. The shot pose for a straight shot (shot.shot_pose: the club head on the
    ball, the robot facing ~28 deg right of the target for the swing's leftward
    bias) and its staging pose (0.5 m back along the heading). The stance is
@@ -48,21 +55,53 @@ from mini_golf.game.help import prompt
 from mini_golf.game.record import GameRecord
 from mini_golf.manipulation import arm, club, swing
 from mini_golf.navigation import approach, goal
-from mini_golf.perception import ball_detector, ball_search
+from mini_golf.perception import ball_detector, ball_search, head, target_detector
 from mini_golf.ros_utils import run_node
 
+VERIFY_RADIUS = 0.40        # m: with --ball, the ball must be seen this close to it
 SHOW_GAP = 0.06             # m the club stops behind the ball with --show (N4 is within ~1 cm
                             # plus the blind move: a smaller gap could touch the ball)
 SHOW_SPEED = 0.3            # rad/s turning the club towards the ball with --show
 
 
-def find_ball(node, frame):
-    m = ball_detector.measure_ball(node, frame=frame, n=5)
-    if m is not None:
-        return (m.x, m.y)
-    node.get_logger().info('Ball not in view: searching')
-    ball_detector.FLOOR_FRAME = frame
-    return ball_search.scan_for_ball(node)
+def locate_pin(node, target, frame):
+    """The pin's (x, y) in frame, measured near the target (camera and lidar),
+    or the target itself if neither sees it."""
+    head.look_at(node, (target[0], target[1], 0.15), frame)
+    est = target_detector.measure_target(node, target, course.TARGET_SHAPE, frame, n=3)
+    node.get_logger().info(f'Pin at ({est.x:.2f}, {est.y:.2f}) in {frame} (from {est.source})')
+    return (est.x, est.y)
+
+
+def find_ball(node, frame, hint, exclude):
+    """(ball (x, y) or None, why not). hint: --ball or None."""
+    log = node.get_logger()
+    if hint is not None:
+        head.look_at(node, (hint[0], hint[1], ball_detector.BALL_RADIUS), frame)
+        cands = ball_detector.ball_candidates(node, frame, n=5, exclude=exclude)
+        near = [c for c in cands if math.hypot(c[0] - hint[0], c[1] - hint[1]) <= VERIFY_RADIUS]
+        if not near:
+            seen = ', '.join(f'({c[0]:.2f}, {c[1]:.2f})' for c in cands) or 'nothing'
+            return None, (f'no ball within {VERIFY_RADIUS * 100:.0f} cm of --ball ({hint[0]:.2f}, '
+                          f'{hint[1]:.2f}); seen: {seen}')
+        c = min(near, key=lambda c: math.hypot(c[0] - hint[0], c[1] - hint[1]))
+        log.info(f'Ball checked: at ({c[0]:.2f}, {c[1]:.2f}), {math.hypot(c[0] - hint[0], c[1] - hint[1]) * 100:.0f} '
+                 'cm from --ball')
+        return (c[0], c[1]), ''
+    cands = ball_detector.ball_candidates(node, frame, n=5, exclude=exclude)
+    if not cands:
+        log.info('Ball not in view: searching')
+        ball_detector.FLOOR_FRAME = frame
+        if ball_search.scan_for_ball(node, exclude=exclude) is None:
+            return None, 'ball not found'
+        cands = ball_detector.ball_candidates(node, frame, n=5, exclude=exclude)
+        if not cands:
+            return None, 'ball not confirmed after the search'
+    if len(cands) > 1:
+        listed = ', '.join(f'({c[0]:.2f}, {c[1]:.2f})' for c in cands)
+        return None, (f'{len(cands)} ball-like things in view: {listed}. Take away the ones that '
+                      'aren\'t the ball, or say which it is with --ball X Y')
+    return (cands[0][0], cands[0][1]), ''
 
 
 def show(node, result):
@@ -77,7 +116,7 @@ def show(node, result):
 
 
 def run(node, given_ball, given_target, do_show, do_check, driver, blind, swing_speed=None,
-        stance_check=True):
+        stance_check=True, use_pin=True):
     log = node.get_logger()
     ball_detector.setup(node)
     goal.setup(node)
@@ -88,17 +127,21 @@ def run(node, given_ball, given_target, do_show, do_check, driver, blind, swing_
         target = given_target
     else:
         target = course.target_position(None if course.USE_MAP else goal.world_pose(node, frame))
-    ball = given_ball if given_ball is not None else find_ball(node, frame)
+    exclude = []
+    if use_pin:
+        pin = locate_pin(node, target, frame)
+        exclude = [ball_detector.pin_exclusion(pin[0], pin[1], course.TARGET_SHAPE)]
+    ball, why = find_ball(node, frame, given_ball, exclude)
     if ball is None:
-        log.error('Ball not found')
+        log.error(f'Not driving: {why}')
         return False
     pose = shot.shot_pose(ball, target)
     log.info(f'Ball ({ball[0]:.2f}, {ball[1]:.2f}), target ({target[0]:.2f}, {target[1]:.2f}) in {frame}; '
              f'shot pose ({pose[0]:.2f}, {pose[1]:.2f}, {math.degrees(pose[2]):.1f} deg), '
              f'driving with {"Nav2" if course.uses_nav2() else "odometry"}')
     rec = GameRecord('approach')
-    rec.stroke(ball=ball, target=target, shot_pose=pose, staging=shot.staging_pose(pose),
-               driver='nav2' if course.uses_nav2() else 'odom_drive')
+    rec.stroke(ball=ball, given_ball=given_ball, target=target, shot_pose=pose,
+               staging=shot.staging_pose(pose), driver='nav2' if course.uses_nav2() else 'odom_drive')
 
     grid = None
     if stance_check:
@@ -120,7 +163,7 @@ def run(node, given_ball, given_target, do_show, do_check, driver, blind, swing_
         rec.finish(result='staging failed', reason=why)
         return False
 
-    r = approach.align(node, pose[2], frame, ball, blind=blind)
+    r = approach.align(node, pose[2], frame, ball, blind=blind, exclude=exclude)
     rec.update(align=r._asdict(), robot=goal.world_pose(node, frame))
     if not r.ok:
         log.error(f'NOT lined up: {r.reason}')
@@ -162,7 +205,8 @@ def _scan(node):
 if __name__ == '__main__':
     p = argparse.ArgumentParser(description='Drive to the ball and line up precisely (no swing).')
     p.add_argument('--ball', nargs=2, type=float, metavar=('X', 'Y'),
-                   help='skip finding the ball: its position in the world frame')
+                   help='where the ball is (world frame): checked with the camera, which must see '
+                        'it within 40 cm')
     p.add_argument('--target', nargs=2, type=float, metavar=('X', 'Y'),
                    help='the target in the world frame (default: course.yaml)')
     p.add_argument('--show', action='store_true', help='lower the club to just short of the ball')
@@ -172,7 +216,8 @@ if __name__ == '__main__':
     p.add_argument('--no-blind', action='store_true', help="don't make the blind move at the end")
     p.add_argument('--swing', type=float, metavar='S', help='then swing at S rad/s (sim, or R3)')
     p.add_argument('--no-stance-check', action='store_true', help="don't check the stance (G2) first")
+    p.add_argument('--no-pin', action='store_true', help="there's no pin at the target (don't look for it)")
     a = p.parse_args()
     run_node('approach_test', run, tuple(a.ball) if a.ball else None,
              tuple(a.target) if a.target else None, a.show, a.check, a.driver, not a.no_blind, a.swing,
-             not a.no_stance_check)
+             not a.no_stance_check, not a.no_pin)

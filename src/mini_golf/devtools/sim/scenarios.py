@@ -27,6 +27,11 @@ SCENARIOS = {
     # has to drive to see it), and the same in the open.
     'search_hidden': dict(ball=(2.7, 0.05), pin=None, boxes=[(2.0, 0.0, 0.3, 0.6)]),
     'search_open': dict(ball=(2.1, -0.35), pin=None),
+    # R2's 3.7: the ball at (1.5, -0.7), the pin at the target (2.5, 0), and two white
+    # paper scraps where R2's false balls were (approach_r2); the same without them
+    # (approach_pin). run_approach.py --target 2.5 0.0 [--ball 1.5 -1.0].
+    'approach_r2': dict(ball=(1.5, -0.7), pin=(2.5, 0.0), decoys=[(2.72, -1.05, 0.025), (1.02, 0.82, 0.025)]),
+    'approach_pin': dict(ball=(1.5, -0.7), pin=(2.5, 0.0)),
     # run_hit_check.py: the pin 2 m ahead; the person rolls the ball from 1 m short
     # of it: straight at it, then 6 cm past its edge, then well past it, then too slow.
     'hit_check': dict(ball=None, pin=(2.0, 0.0),

@@ -46,6 +46,12 @@ CLUB_HEAD_RADIUS = 0.06             # m, around the head's middle
 CLUB_HEAD_Z = 0.04                  # m, the head's middle above the floor
 BASE_KEEP_OUT = 0.22                # m, a ball's centre can't be this close to base_link
                                     # (the base is ~0.34 m across, plus the ball's radius)
+# ...nor inside the base's footprint, which reaches further back than forward
+# (base_link is on the drive wheels' axle; the caster and the mast are behind it).
+# R2: a false "ball" was found 0.32 m behind base_link, outside the circle above.
+# (x_min, x_max, y_min, y_max) in base_link, with the ball's radius and a margin
+# added; a rough outline (not measured: ~0.34 x 0.33 m plus the mast).
+BASE_BOX = (-0.42, 0.15, -0.23, 0.23)
 MARGIN_PX = 3                       # px added round every part
 STEP = 0.01                         # m between the points drawn along a part
 
@@ -105,6 +111,6 @@ def body_mask(caps, cam_from_base, k, sx, sy, width, height, margin_px=MARGIN_PX
     return mask
 
 
-def in_base(x, y, keep_out=BASE_KEEP_OUT):
+def in_base(x, y, keep_out=BASE_KEEP_OUT, box=BASE_BOX):
     """True if a ball at (x, y) in base_link would be inside the robot's base."""
-    return math.hypot(x, y) < keep_out
+    return math.hypot(x, y) < keep_out or (box[0] <= x <= box[1] and box[2] <= y <= box[3])

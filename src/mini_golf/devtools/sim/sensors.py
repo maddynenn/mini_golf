@@ -75,6 +75,8 @@ def render_camera(world, base_to_camera, rng=None, body=None):
     if snap['pin'] is not None:
         _draw_points(bgr, zbuf, world_to_cam, _cylinder_points(snap['pin'][0], snap['pin'][1],
                                                                pin_radius, 0.381), WHITE_BGR)
+    for dx, dy, dr in snap.get('decoys', ()):
+        _draw_points(bgr, zbuf, world_to_cam, _disc_points(dx, dy, dr), WHITE_BGR)
     if snap['ball'] is not None:
         _draw_ball(bgr, zbuf, world_to_cam, snap['ball'][:2])
     if body is not None:
@@ -133,6 +135,14 @@ def _draw_points(bgr, zbuf, world_to_cam, pts, colour):
                 nearer = zz < zbuf[vv, uu]
                 zbuf[vv[nearer], uu[nearer]] = zz[nearer]
                 bgr[vv[nearer], uu[nearer]] = colour
+
+
+def _disc_points(x, y, radius, z=0.002, step=0.004):
+    """Points (3 x N) filling a flat disc on the floor."""
+    g = np.arange(-radius, radius + 1e-9, step)
+    X, Y = np.meshgrid(g, g)
+    keep = X ** 2 + Y ** 2 <= radius ** 2
+    return np.stack([x + X[keep], y + Y[keep], np.full(keep.sum(), z)])
 
 
 def _draw_capsule(bgr, zbuf, cam_from_base, a, b, radius, colour):

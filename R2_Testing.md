@@ -423,13 +423,16 @@ Expect `Stance: an obstacle in the swing arc ...` (or `no room for the base
 
 **B. Lining up from three angles:** for three ball positions (e.g. 1.5 m ahead
 and 1 m right; 1.5 m ahead and 0.5 m left; 1 m to the right and slightly
-behind):
+behind). Clear the floor of other white things (since R2 it stops if it sees more
+than one ball-like thing; `--ball X Y` says which is the ball, and is checked with
+the camera, so it can be rough):
 ```bash
 python3 ~/mini_golf/scripts/run_approach.py --target 3.5 0.0 --show --check
 ```
-1. It finds the ball, logs the shot pose, `Stance: ok`, and drives to the
-   staging pose with the club tucked, round the ball: `staging: driving to
-   (...)`. It must never touch the ball.
+1. `Pin at (...) ... (from camera+lidar)`; then it finds the ball (or `Ball
+   checked: ...`), logs the shot pose, `Stance: ok`, and drives to the staging
+   pose with the club tucked, round the ball: `staging: driving to (...)`. It
+   must never touch the ball.
 2. Then `approach 1: ball (...) in base_link, heading ... off, extension ...:
    rotate / extend / translate / sidestep ...` for each small move, then
    `approach: blind move 20.0 cm forward, odometry says ... cm` and `Lined up

@@ -167,3 +167,29 @@ def test_search_asks_for_help_when_the_ball_is_nowhere():
     code, out = sim_run('--speed', '5', '--scenario', 'empty', 'run_search.py', '--hint', '2.0', '0.5',
                         '--no-drive', '--pin', '3.5', '0.0', timeout=600)
     assert 'HELP NEEDED' in out and 'how: help' in out, out[-2000:]
+
+
+
+# R2's 3.7: the pin in view, white scraps on the floor, a --ball 30 cm off
+
+def test_approach_ignores_the_pin_in_view():
+    code, out = sim_run('--speed', '5', '--scenario', 'approach_pin', 'run_approach.py', '--target', '2.5',
+                        '0.0', '--check', timeout=400)
+    assert 'Lined up in' in out and 'pre-swing check: ok' in out, out[-2000:]
+    assert 'base touched ball' not in out
+
+
+def test_approach_stops_when_several_ball_like_things_are_in_view():
+    code, out = sim_run('--speed', '5', '--scenario', 'approach_r2', 'run_approach.py', '--target', '2.5',
+                        '0.0', timeout=400)
+    assert 'ball-like things in view' in out and 'Not driving' in out, out[-2000:]
+    assert 'robot (0.000, 0.000' in out
+
+
+def test_approach_checks_a_wrong_ball_hint_with_the_camera():
+    """--ball 30 cm off (as in R2): the camera finds the real ball near it, the
+    robot lines up on that, ignores the scraps, and never touches the ball."""
+    code, out = sim_run('--speed', '5', '--scenario', 'approach_r2', 'run_approach.py', '--target', '2.5',
+                        '0.0', '--ball', '1.5', '-1.0', '--check', timeout=400)
+    assert 'Ball checked: at (1.50, -0.70)' in out and 'Lined up in' in out, out[-2000:]
+    assert 'base touched ball' not in out and 'hit' not in _events(out)

@@ -57,6 +57,8 @@ def test_mask_follows_the_depth_to_colour_scale():
 
 def test_in_base():
     assert rb.in_base(0.1, -0.1) and not rb.in_base(0.0, -0.75) and not rb.in_base(0.2, -0.75)
+    assert rb.in_base(-0.32, 0.035)                   # R2's false ball, behind the base
+    assert not rb.in_base(0.45, 0.0) and not rb.in_base(-0.6, 0.0)
 
 
 # --- in the simulator: R1's false ball on the wrist label ---
