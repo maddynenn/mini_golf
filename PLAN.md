@@ -1848,8 +1848,10 @@ numbers applied (branch `gp-r2-results-in`).
 
 ### R3: R2's leftovers, then single strokes
 
-First what R2 didn't reach, from `R2_Testing.md` (write `R3_Testing.md` with
-these and the strokes):
+**R3 is one hour** (R4 then four): `R3_Testing.md` is its guide, the most
+important of R2's leftovers in priority order (the fixed approach, the
+robot-body mask, the hit check, one real shot, the search). G3 and G4 come
+after R3, before R4. R2's leftovers in full:
 
 1. 3.4 A (`debug_body.png` with the club lowered and in view), 3.4 B–C
    (detection error, range, the ball touching the pin);
@@ -2056,3 +2058,6 @@ Note strokes per game and every help request, with its cause.
   table (the roll flattens above 2 rad/s; bias 12.2°),
   `HEAD_MOTION_SIGMA` 0.031; the R2 results table; R3 starts with R2's
   leftovers. The hit-check sim test runs at 3x (at 5x it was load-dependent).
+- 2026-12-07: R3 will be one hour, R4 four: `R3_Testing.md` (the fixed
+  approach, the robot-body mask, the hit check, one real shot, the search, in
+  that order); G3 and G4 move to before R4.
