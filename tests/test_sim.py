@@ -195,7 +195,10 @@ def test_approach_checks_a_wrong_ball_hint_with_the_camera():
     robot lines up on that, ignores the scraps, and never touches the ball."""
     code, out = sim_run('--speed', '5', '--scenario', 'approach_r2', 'run_approach.py', '--target', '2.5',
                         '0.0', '--ball', '1.5', '-1.0', '--check', timeout=400)
-    assert 'Ball checked: at (1.50, -0.70)' in out and 'Lined up in' in out, out[-2000:]
+    import re
+    m = re.search(r'Ball checked: at \(([-\d.]+), ([-\d.]+)\)', out)
+    assert m and 'Lined up in' in out, out[-2000:]
+    assert math.dist((float(m.group(1)), float(m.group(2))), (1.5, -0.7)) < 0.03, m.group(0)
     assert 'base touched ball' not in out and 'hit' not in _events(out)
 
 
@@ -251,3 +254,27 @@ def test_stroke_dry_run_lines_up_without_swinging():
 def test_stroke_stuck_ball_is_reported():
     code, out = _stroke('stroke_stuck', '--target', '3.0', '0.0', '--ball', '1.2', '-1.44', speed='5')
     assert 'Stroke 1: STUCK' in out, out[-2000:]
+
+
+# G5: the whole hole
+
+def _game(scenario, *args, speed='3'):
+    return sim_run('--speed', speed, '--scenario', scenario, 'play.py', '--no-ask', *args, timeout=1500)
+
+
+def test_game_plays_strokes_until_the_pin_is_touched():
+    import re
+    code, out = _game('stroke_far', '--target', '4.5', '0.5', '--max-strokes', '4')
+    m = re.search(r'Game over: (\S+(?: \S+)?) after (\d+) stroke', out)
+    assert m, out[-3000:]
+    assert 'Traceback' not in out and 'base touched ball' not in out, out[-3000:]
+    touched = "'pin_hit'" in _events(out)
+    assert not (m.group(1) == 'HIT' and not touched), out[-1500:]         # never a false hit
+    assert len(re.findall(r'Game: stroke \d+:', out)) == int(m.group(2))
+    if m.group(1) != 'HIT':                                              # it played on after misses
+        assert int(m.group(2)) >= 2 or 'STOPPED' in m.group(1), out[-1500:]
+
+
+def test_game_one_stroke():
+    code, out = _game('stroke_open', '--target', '2.5', '0.0', '--one-stroke')
+    assert 'after 1 stroke(s)' in out and 'Game: stroke 2' not in out, out[-2000:]

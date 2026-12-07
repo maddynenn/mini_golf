@@ -9,7 +9,7 @@ Projects the current lidar scan onto the map and measures how much of it lands
 on the map's walls, plus AMCL's own uncertainty. spin() is called while waiting
 for messages (rclpy.spin_once for a plain node; time.sleep for a HelloNode,
 which spins in its own thread). Used by scripts/check_localization.py and
-game/play.py.
+game/play.py (before every stroke on the course).
 """
 import math
 import time

@@ -251,7 +251,7 @@ Update this table as work progresses.
 | Drive on odometry around the ball (test room) | `navigation/odom_drive.py` | Partial (no obstacle avoidance, lidar stop only) | yes |
 | Final approach controller | `navigation/final_approach.py` | Off (drove away from the goal on the robot, cause unknown) | failed |
 | Swing sequence (extend, club out, lower, backswing, downswing) | `manipulation/swing.py` | Done (M1 speed, M2 order; any extension since N4) | 2026-12-03 (old club; re-check with the new club in R2) |
-| One shot end to end | `game/play.py`, `scripts/play.py` | Partial (the old one-shot script: one stroke, no tracking, guesses if no ball). `run_approach.py --swing` does a better one (sim only); G4/G5 replace both | partly |
+| The whole hole | `game/play.py` (G5), `game/stroke.py` (G4), `scripts/play.py` | Code ready (sim: one-stroke hits and a lay-up then a hit) | not yet (R4) |
 | Offline path-planning tools | `devtools/planning.py`, `launch/plan_only.launch.py` | Done | n/a |
 
 ### Work packages in this plan
@@ -281,9 +281,9 @@ Update this table as work progresses.
 | N6 | Localization re-check between strokes | Not started | | Before R4 (course only); needs a fake AMCL to test offline |
 | G1 | Ball roll model (simulate a shot on the grid) | Code ready | | Branch `gp-g1-ball-model`. Tune `restitution` and check `decel` against R2/R3 logs (R1's 0.10 m/s² is doubtful) |
 | G2 | Playability, standing spot and swing arc checks, distance-to-pin field | Robot-tested (refusals) | 2026-12-05 | `game/feasibility.py`. R2: both stance refusals (a box in the swing path) were right. Now allows for the 27 cm putter head (13.5 cm either side of the ball) |
-| G3 | Shot selection (sampling and scoring) | Code ready (not merged) | | Branch `gp-g3-shot-planner` (kept off `golf-planning` for now): `game/shot_planner.py`, `scripts/plan_shot.py`. Under 1 s per plan |
-| G4 | One stroke end to end (`run_stroke.py`) | Code ready (not merged) | | Branch `gp-g4-stroke` (from `gp-g3-shot-planner`; kept off `golf-planning`): `game/stroke.py`, `scripts/run_stroke.py`; the sim's shots now follow the calibration. Test in R4 |
-| G5 | Game loop (`play.py`) | Not started | | |
+| G3 | Shot selection (sampling and scoring) | Code ready | | Merged into `golf-planning` 2026-12-07: `game/shot_planner.py`, `scripts/plan_shot.py`. Under 1 s per plan |
+| G4 | One stroke end to end (`run_stroke.py`) | Code ready | | Merged into `golf-planning` 2026-12-07: `game/stroke.py`, `scripts/run_stroke.py`; the sim's shots now follow the calibration. Test in R4 |
+| G5 | Game loop (`play.py`) | Code ready | | Branch `gp-g5-game`: `game/play.py` (`play_game`, `next_step`), `scripts/play.py`. Localization re-check before each stroke on the course (untested: no fake AMCL). Test in R4 |
 
 ---
 
@@ -309,7 +309,8 @@ src/mini_golf/    the package (scripts put src/ on sys.path; nothing to install)
                   startup.py
   game/           course.py, shot.py (shot pose with the bias, staging, N2's drive),
                   feasibility.py (G2), preswing.py (N5), hit.py (P5), shot_model.py (M4),
-                  ball_model.py (G1), record.py (game logs), help.py, play.py (old one-shot)
+                  ball_model.py (G1), record.py (game logs), help.py, shot_planner.py (G3),
+                  stroke.py (G4), play.py (G5)
   world/          obstacles.py (the obstacle grid and map)
   devtools/       sim/ (the simulator, fake Nav2), track_analysis.py, planning.py
   robot_specs.py  lidar mount, robot radius, club and arm measurements
@@ -1310,8 +1311,8 @@ if you change them.
     3 (a full circle), and it can leave out the pin's pixels.
   - P5's `hit.look_after` now uses this search, without driving or turning the
     base (the robot watches the pin), with the full head sweep.
-  - `FALLBACK_BALL_DISTANCE` stays only in the old one-shot `play.py` (G5
-    rewrites it).
+  - `FALLBACK_BALL_DISTANCE` is no longer used by the game (G5 searches or
+    asks instead of guessing).
   - `scripts/run_search.py --hint X Y [--last X Y] [--spread S] [--no-drive]
     [--no-sweep] [--no-ask] [--driver nav2|odom_drive] [--pin X Y]`; logged as a
     game (`search`).
@@ -1627,7 +1628,7 @@ if you change them.
 
 #### G3. Shot selection
 
-- **Built** (branch `gp-g3-shot-planner`, not merged into `golf-planning`):
+- **Built** (merged into `golf-planning` 2026-12-07):
   `game/shot_planner.py`, pure logic.
   - `plan_shot(grid, ball, target, model=MODEL, target_radius=pin)` returns a
     `Plan(best, top, reason, evaluated, seconds)`; each `Candidate` has the
@@ -1673,8 +1674,7 @@ if you change them.
 
 #### G4. One stroke end to end
 
-- **Built** (branch `gp-g4-stroke`, from `gp-g3-shot-planner`; not merged into
-  `golf-planning`): `game/stroke.py`.
+- **Built** (merged into `golf-planning` 2026-12-07): `game/stroke.py`.
   - `play_stroke(node, target, frame, rec, hint=None, given_ball=None,
     ask=True, swing_shot=True)` returns a `StrokeResult(result, ball, hint,
     reason)`; result is `hit`, `miss`, `unsure`, `stuck`, `not found`,
@@ -1729,16 +1729,47 @@ if you change them.
 
 #### G5. Game loop
 
-- **Build:** rewrite `game/play.py` as `play_game(node)`.
-  1. Setup: localization (course) or start-as-origin (test room), startup,
-     obstacle map.
-  2. Loop `play_stroke` until a hit.
-  3. Handle help requests.
-  4. Re-check localization between strokes (course).
-  5. End: tuck or stow, then report.
-
-  `scripts/play.py` runs it. Keep a `--one-stroke` option.
-- **Offline test:** F3 full scenarios.
+- **Built** (branch `gp-g5-game`): `game/play.py`.
+  - `play_game(node, rec, target=None, given_ball=None, hint=None, ask=True,
+    max_strokes=None, startup=False, one_stroke=False)` returns a
+    `GameResult(result, strokes, help, reason)`; result is `hit`, `stopped`
+    or `max strokes`.
+  - Setup: `goal.setup`, the localization check on the course (asks once
+    for the 2D Pose Estimate, then stops `not localized`), the pin from
+    `course.yaml` unless given, the camera, then a tuck (or, with
+    `startup=True`, `manipulation/startup.run`, which opens the claw for the
+    club: the usual flow is `give_club.py` first).
+  - Loop: `stroke.play_stroke`, with the first stroke's `given_ball` / hint
+    and each later one's hint from the last track. `next_step(result, hint,
+    fails, ask)` (pure, unit tested) decides:
+    - hit: done;
+    - miss / unsure: the next stroke from the hint;
+    - stuck: the next stroke looks in view (`play_stroke` has asked the person
+      to move the ball);
+    - not found: ask the person to put it in view;
+    - failed: retry, ask for help after `MAX_FAILS` (2) in a row, stop at
+      `GIVE_UP_FAILS` (3);
+    - with `ask=False`, anything that needs a person stops the game.
+  - Localization re-checked before every stroke after the first (course).
+  - Typing `s` at a help prompt stops the game.
+  - End: tuck, `Game over: RESULT after N stroke(s) (why)`; each stroke's
+    outcome and the decision are `after stroke` events in the record
+    (`output/games/<time>_game/`), with everything `play_stroke` logs.
+  - `scripts/play.py [--target X Y] [--ball X Y] [--hint X Y]
+    [--one-stroke] [--max-strokes N] [--no-ask] [--startup] [--driver D]`.
+  - Found while testing it: after the staging drive the driver is still in
+    navigation mode, where head moves are ignored, so the re-measure looked
+    wherever the head already pointed (the sim's first game failed its first
+    stroke). `stroke.remeasure_ball` now switches to position mode first
+    (`run_approach.py` uses it too).
+- **Offline test** (done): `tests/test_play.py` (every `next_step` case);
+  sim games (`tests/test_sim.py`): `stroke_far` (pin 3.3 m away) plays a
+  lay-up then a hit, and the game never claims a false hit; `--one-stroke`
+  stops after one.
+- **Not done yet:** the localization re-check (N6) is untested offline (no
+  fake AMCL). A ball at rest a few cm from the pin is stuck (any swing would
+  hit the pin), so the person is asked; after an UNSURE that is usually a hit
+  they confirm.
 - **Robot test (R4):** full games in the test room, then on the WVH course.
 
 ---
@@ -1762,7 +1793,7 @@ Before R2 (all done):        R1 follow-ups: P2 robot-body mask, M4 distance mode
 After R2:                    put R2's numbers in (R2_Testing.md section 6)
 Before R3:                   G3 (using R2's calibration), G4; nice to have: the simulator's
                              shots made R2-like (distance curve, bias, deceleration)
-Before R4:                   G5, N6, tuning from R3 logs
+Before R4:                   G5 (done), N6, tuning from R3 logs
 ```
 
 Dependencies, for picking work:
@@ -2159,3 +2190,11 @@ Note strokes per game and every help request, with its cause.
   G4 re-measures the ball after staging and re-aims the shot (`reaim`); the
   stroke and hit-check sim tests check that a judgement is never wrong (a
   touch whose bounce the camera misses is rightly unsure).
+- 2026-12-07: `golf-planning` merged into `main`; G3 and G4 merged into
+  `golf-planning`.
+- 2026-12-07: G5 (branch `gp-g5-game`): `game/play.py` is the game loop
+  (`play_game`, `next_step`: strokes until a hit, help when stuck, lost or
+  failing, localization before every stroke on the course); `scripts/play.py`
+  runs it with logging (`output/games/<time>_game/`). The re-measure after
+  staging now switches to position mode (the head didn't move in navigation
+  mode). Unit tests for the decisions, sim games.
