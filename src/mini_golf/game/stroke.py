@@ -216,7 +216,7 @@ def play_stroke(node, target, frame, rec, hint=None, given_ball=None, ask=True, 
 
     # 3. the shot
     grid = ball_search.obstacle_grid(node, frame)
-    rec.grid(grid)
+    rec.grid(grid, name=f'{rec.data["strokes"][-1]["number"]:02d}_obstacles')   # one per stroke
     plan = shot_planner.plan_shot(grid, ball, pin)
     rec.update(plan={'seconds': plan.seconds, 'evaluated': plan.evaluated, 'reason': plan.reason,
                      'top': [{'direction': c.direction, 'speed': c.speed, 'p_hit': c.p_hit,
@@ -298,7 +298,12 @@ def play_stroke(node, target, frame, rec, hint=None, given_ball=None, ask=True, 
         t = tracker.track_shot(node, ball, frame, exclude, decel=MODEL.decel)
         tracks.append(t)
         return t
-    result = swing.swing(node, check=preswing.make_check(node, r), speed=chosen.speed, measure=True,
+
+    def logged(pts, problems):
+        rec.save_json('preswing_lidar', {'points_base_link': pts})
+        rec.update(preswing_problems=problems)
+    result = swing.swing(node, check=preswing.make_check(node, r, on_scan=logged), speed=chosen.speed,
+                         measure=True,
                          extension=r.extension,
                          before_downswing=lambda: tracker.aim_before_swing(node, ball, chosen.direction, frame),
                          after_downswing=follow)

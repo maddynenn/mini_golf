@@ -1,5 +1,9 @@
 # R3: one hour on the robot
 
+**Ran on 2026-12-07.** The results are in `PLAN.md` section 8 ("R3
+results"); what it didn't reach moved to `R4_Testing.md`. This file is kept as
+the record of what R3 was.
+
 R3 is short (one hour), so it only tests what matters most for R4's full
 strokes, in priority order. Everything here is built and passes the offline
 tests and the simulator; none of it has worked on the robot yet. `PLAN.md`

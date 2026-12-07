@@ -8,7 +8,8 @@ Needs the navigation launch running (RViz and the map):
     python3 ~/mini_golf/scripts/set_target.py --once   # save the first click, then exit
 
 Then (re)start play.py / run_line_up.py: they read the target when they start.
-Only clicks in the map frame are saved. (set_hole.py is the old name of this
+Only clicks in the map frame are saved. Each click is also logged in
+output/games/<time>_target/game.json. (set_hole.py is the old name of this
 script and still works.)
 """
 import argparse
@@ -21,6 +22,7 @@ from rclpy.node import Node
 
 from mini_golf import paths
 from mini_golf.game import course
+from mini_golf.game.record import GameRecord
 
 CLICK_TOPIC = '/clicked_point'   # RViz "Publish Point"
 
@@ -29,6 +31,8 @@ class SetTarget(Node):
     def __init__(self, once):
         super().__init__('set_target')
         self.once = once
+        self.rec = GameRecord('target')         # output/games/<time>_target/: every click
+        self.rec.capture_logs(self)
         self.done = False
         self.create_subscription(PointStamped, CLICK_TOPIC, self.on_click, 10)
         tx, ty = course.TARGET
@@ -42,6 +46,7 @@ class SetTarget(Node):
             return
         x, y = msg.point.x, msg.point.y
         course.save_target(x, y)
+        self.rec.event('target', x=x, y=y, frame=msg.header.frame_id, file=paths.COURSE_FILE)
         self.get_logger().info(f'Target set to ({x:.3f}, {y:.3f}) in {paths.COURSE_FILE}')
         if self.once:
             self.done = True

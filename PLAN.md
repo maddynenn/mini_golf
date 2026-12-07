@@ -1973,8 +1973,11 @@ Then single strokes with `run_stroke.py` (G4):
 
 Tune G1 (`e`, deceleration) and `OVERSHOOT` from the logs.
 
-### R4: full games
+### R4: single strokes, then full games
 
+**R4 is four hours**: `R4_Testing.md` is its guide. First R3's leftovers (the
+hit check, the search), then single strokes with `run_stroke.py` (a dry run,
+the open, a lay-up, round a box with Nav2, by a wall), then games with
 `play.py`:
 
 1. test room: 2–3 games with different layouts;
@@ -2198,3 +2201,13 @@ Note strokes per game and every help request, with its cause.
   runs it with logging (`output/games/<time>_game/`). The re-measure after
   staging now switches to position mode (the head didn't move in navigation
   mode). Unit tests for the decisions, sim games.
+- 2026-12-07: `R4_Testing.md` (branch `gp-r4-guide`). Everything R4 runs saves
+  what's needed to piece it together afterwards:
+  - every help request and its answer goes in the run's `game.json`
+    (`help.ask_for_help` records it);
+  - the settings include the git commit and the config files' text;
+  - each stroke keeps its own obstacle map (`NN_obstacles.npz`) and its
+    pre-swing lidar scan;
+  - the game records each localization check;
+  - `check_localization.py` and `set_target.py` log to `output/games/`;
+  - the guide tees T1 and T2 into `output/sessions/`.

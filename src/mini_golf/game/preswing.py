@@ -89,10 +89,11 @@ def check(result, club_model, lidar_points, from_yaw, to_yaw, club_yaw=None,
 
 # --- With ROS ---
 
-def make_check(node, result, club_model=None):
+def make_check(node, result, club_model=None, on_scan=None):
     """A function for swing.swing(check=...): runs check() with the latest scan
     (needs goal.setup(node)), logs the problems, and returns True if there are
-    none. The club is lowered at the backswing when the swing calls it."""
+    none. The club is lowered at the backswing when the swing calls it.
+    on_scan(points, problems): called with the scan used (for the log)."""
     def run():
         from mini_golf.manipulation import arm, club, swing
         from mini_golf.perception import target_detector
@@ -102,6 +103,11 @@ def make_check(node, result, club_model=None):
         problems = check(result, model, pts, swing.BACKSWING_YAW, swing.IMPACT_YAW,
                          club_yaw=joints.get('joint_wrist_yaw'))
         log = node.get_logger()
+        if on_scan is not None:
+            try:
+                on_scan(pts, problems)
+            except Exception as e:              # the log must never stop the swing
+                log.warn(f'pre-swing check: not logged ({e})')
         for p in problems:
             log.warn(f'pre-swing check: {p}')
         if not problems:
