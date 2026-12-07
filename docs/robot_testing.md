@@ -398,6 +398,9 @@ Check on the floor that it didn't touch the ball on the way.
 python3 ~/mini_golf/scripts/run_approach.py [--ball X Y] [--target X Y] [--check] [--show]
 ```
 
+(After R3: the arm stays tucked during the small moves (the extension is only
+chosen, and the swing or `--show` sets it), and the ball is re-measured from the
+staging pose, `Ball re-measured from staging: ...`, before lining up.)
 It first finds the pin near the target and ignores its white pixels from then on
 (`Pin at (...)`; `--no-pin` if there's none). It checks the ball with the camera
 before moving: with `--ball X Y` it takes the ball it sees nearest that spot, within

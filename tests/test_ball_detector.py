@@ -20,7 +20,7 @@ FX = FY = 300.0
 CX, CY = 212.0, 120.0
 CAM_HEIGHT = 1.0
 R = detection.BALL_RADIUS
-BRIDGE = cv_bridge.CvBridge()
+from mini_golf.ros_utils import image_msg  # noqa: E402  (builds Image messages without cv_bridge)
 
 
 class DownwardCameraTF:
@@ -54,8 +54,8 @@ def ball_on_floor(x, y):
 def make_node(bgr, depth):
     logger = SimpleNamespace(info=lambda *a: None, warn=lambda *a: None,
                              error=lambda *a: None)
-    color_msg = BRIDGE.cv2_to_imgmsg(bgr, 'bgr8')
-    depth_msg = BRIDGE.cv2_to_imgmsg(depth, '16UC1')
+    color_msg = image_msg(bgr, 'bgr8')          # not cv_bridge: it fails on the robot (R3)
+    depth_msg = image_msg(depth, '16UC1')
     depth_msg.header.frame_id = 'camera_color_optical_frame'
     info = SimpleNamespace(k=[FX, 0.0, CX, 0.0, FY, CY, 0.0, 0.0, 1.0])
     return SimpleNamespace(latest_color=color_msg, latest_depth=depth_msg, depth_info=info,
@@ -240,3 +240,14 @@ def test_pin_exclusion_follows_the_profile():
     assert r(0.0) == pytest.approx(0.031) and r(R) == pytest.approx(0.04)
     assert r(0.05) > 0.045            # the pin is already wider 5 cm up
     assert r(0.3) == pytest.approx(0.0655)
+
+
+def test_image_msg_round_trips_through_cv_bridge():
+    """ros_utils.image_msg (used instead of cv_bridge's cv2_to_imgmsg, which fails
+    on the robot) gives messages the robot's code (imgmsg_to_cv2) reads back."""
+    rng = np.random.default_rng(0)
+    bgr = rng.integers(0, 255, (H, W, 3), dtype=np.uint8)
+    depth = rng.integers(0, 5000, (H, W), dtype=np.uint16)
+    b = cv_bridge.CvBridge()
+    assert np.array_equal(b.imgmsg_to_cv2(image_msg(bgr, 'bgr8'), desired_encoding='bgr8'), bgr)
+    assert np.array_equal(b.imgmsg_to_cv2(image_msg(depth, '16UC1'), desired_encoding='passthrough'), depth)

@@ -29,7 +29,10 @@ What happens:
    fails, it stops and says why (--no-stance-check to skip).
 2. N2: drive there with the club tucked (Nav2 with the ball marked as an
    obstacle, or odometry round it).
-3. N4: turn, set the arm extension and step forward or back, re-measuring the
+3. The ball is re-measured from the staging pose (closer, so more accurate: R3's
+   first look was ~12 cm off) and the shot is aimed from there; it stops if the
+   ball isn't within 30 cm of the first look.
+   N4: turn, choose the arm extension and step forward or back, re-measuring the
    ball each time, until it is 20 cm in front of the club head within 1 cm and
    the heading within 0.5 deg; then the blind 20 cm forward.
    Logs `Lined up: ...` with the errors at the last look and the blind move.
@@ -138,6 +141,26 @@ def run(node, given_ball, given_target, do_show, do_check, driver, blind, swing_
                     swing_speed, stance_check, use_pin)
 
 
+REMEASURE_RADIUS = 0.30     # m: the ball re-measured after the drive must be this close to the first look
+
+
+def remeasure_ball(node, frame, ball, exclude):
+    """(the ball re-measured from where the robot is now, near ball, or None; why
+    not). After the drive to staging the ball is ~1 m away, so this is more
+    accurate than the first look (R3: ~12 cm apart); the shot is aimed from it.
+    The club is tucked first: a stowed arm (safe to drive with) hangs across the
+    camera's view of the ball."""
+    if not arm.is_tucked(node):
+        arm.tuck(node)
+    head.look_at(node, (ball[0], ball[1], ball_detector.BALL_RADIUS), frame)
+    m = ball_detector.measure_ball(node, frame=frame, n=5, exclude=exclude, near=ball,
+                                   near_radius=REMEASURE_RADIUS)
+    if m is None:
+        return None, (f'the ball isn\'t within {REMEASURE_RADIUS * 100:.0f} cm of where it was seen '
+                      f'({ball[0]:.2f}, {ball[1]:.2f}) after the drive')
+    return (m.x, m.y), ''
+
+
 def _picture(node, rec, name, frame, ball=None, candidates=(), expected=None, pin=None):
     """Save what the camera sees now, with the ball, the other candidates, where
     the ball was expected and the pin marked."""
@@ -215,6 +238,23 @@ def _run(node, rec, log, given_ball, given_target, do_show, do_check, driver, bl
         log.error(f'Staging failed: {why}')
         rec.finish(result='staging failed', reason=why)
         return False
+
+    # Re-measure the ball from here (R3: the first look, from further away, was
+    # ~12 cm off) and aim the straight shot at the target from where it really is.
+    close, why = remeasure_ball(node, frame, ball, exclude)
+    rec.update(ball_close=close, remeasure_problem=why or None)
+    _picture(node, rec, 'close', frame, ball=close, expected=ball, pin=pin)
+    if close is None:
+        log.error(f'Not lined up: {why}')
+        arm.tuck(node)
+        rec.finish(result='ball lost after staging', reason=why)
+        return False
+    shift = math.dist(close, ball)
+    pose_was, ball = pose, close
+    pose = shot.shot_pose(ball, target)
+    log.info(f'Ball re-measured from staging: ({ball[0]:.2f}, {ball[1]:.2f}), {shift * 100:.0f} cm from the '
+             f'first look; shot heading {math.degrees(pose[2]):.1f} deg (was {math.degrees(pose_was[2]):.1f})')
+    rec.update(shot_pose_close=pose)
 
     def on_look(step, base_excl):
         rec.event('look', **step)

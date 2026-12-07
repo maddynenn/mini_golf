@@ -94,7 +94,7 @@ def sim_run(*args, timeout=240):
      'cells marked by the lidar'),
     (('--scenario', 'boxes', 'go_to_goal.py', '3.0', '0.5', '0.0'), 'Reached goal'),
     (('--scenario', 'hit_check', 'run_hit_check.py', '--pin', '2.0', '0.0', '--rolls', '2', '--no-ask'),
-     'Hit check: 2 right, 0 wrong'),
+     '0 wrong (0 false hits)'),     # a hit whose bounce the camera misses is (rightly) unsure
 ])
 def test_scripts_run_against_the_sim(args, expect):
     # The hit check needs the ball's bounce off the pin on camera: at 5x time the
@@ -197,3 +197,19 @@ def test_approach_checks_a_wrong_ball_hint_with_the_camera():
                         '0.0', '--ball', '1.5', '-1.0', '--check', timeout=400)
     assert 'Ball checked: at (1.50, -0.70)' in out and 'Lined up in' in out, out[-2000:]
     assert 'base touched ball' not in out and 'hit' not in _events(out)
+
+
+
+def test_approach_keeps_the_arm_tucked_while_it_looks():
+    """R3: the arm, extended during the approach, hid the ball at the last looks.
+    Now the extension is only chosen; the arm stays at the tucked 0.2 m (the
+    trace) until the swing, which extends it to the chosen value."""
+    import csv
+    import glob
+    code, out = sim_run('--speed', '5', '--scenario', 'approach_pin', 'run_approach.py', '--target', '2.5',
+                        '0.0', timeout=400)
+    assert 'Lined up in' in out, out[-2000:]
+    folder = max(glob.glob(os.path.join(REPO, 'output', 'games', '*_approach')), key=os.path.getmtime)
+    ext = [float(r['wrist_extension']) for r in csv.DictReader(open(os.path.join(folder, 'trace.csv')))
+           if r['wrist_extension']]
+    assert ext and max(ext) <= 0.21, max(ext)

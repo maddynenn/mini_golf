@@ -166,27 +166,40 @@ class GameRecord:
         f = open(path, 'a', buffering=1)
         t0 = self.t0
 
-        class Tee:
-            def _log(self, level, fn, msg, *a, **k):
-                try:
-                    f.write(f'{time.time() - t0:9.3f} {level:5s} {msg}\n')
-                except Exception:
-                    pass
-                return fn(msg, *a, **k)
+        def write(level, msg):
+            try:
+                f.write(f'{time.time() - t0:9.3f} {level:5s} {msg}\n')
+            except Exception:
+                pass
 
+        class Tee:
+            # Each level calls the real logger from its own line: rclpy remembers
+            # every line that logs and refuses a different severity from it
+            # ("Logger severity cannot be changed between calls"), which crashed
+            # every R3 approach run when all levels shared one line.
             def info(self, msg, *a, **k):
-                return self._log('INFO', real.info, msg, *a, **k)
+                write('INFO', msg)
+                return real.info(msg, *a, **k)
 
             def warn(self, msg, *a, **k):
-                return self._log('WARN', real.warn, msg, *a, **k)
+                write('WARN', msg)
+                return real.warn(msg, *a, **k)
 
-            warning = warn
+            def warning(self, msg, *a, **k):
+                write('WARN', msg)
+                return real.warning(msg, *a, **k)
 
             def error(self, msg, *a, **k):
-                return self._log('ERROR', real.error, msg, *a, **k)
+                write('ERROR', msg)
+                return real.error(msg, *a, **k)
+
+            def fatal(self, msg, *a, **k):
+                write('FATAL', msg)
+                return real.fatal(msg, *a, **k)
 
             def debug(self, msg, *a, **k):
-                return self._log('DEBUG', real.debug, msg, *a, **k)
+                write('DEBUG', msg)
+                return real.debug(msg, *a, **k)
 
             def __getattr__(self, name):
                 return getattr(real, name)

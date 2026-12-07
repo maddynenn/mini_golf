@@ -32,7 +32,7 @@ def test_club_head_turns_about_the_wrist():
 def test_capsules_skip_frames_tf_does_not_have():
     pts = {'link_lift': (-0.1, 0.13, 0.68), 'link_arm_l0': (-0.1, -0.34, 0.68)}
     caps = rb.capsules(pts)
-    assert len(caps) == 1 and caps[0].radius == 0.06
+    assert len(caps) == 1 and caps[0].radius == rb.ARM_RADIUS
     with_club = rb.capsules(dict(pts, link_grasp_center=(-0.02, -0.34, 0.43)), SWING, MODEL)
     assert len(with_club) == 3               # the arm, the club shaft and its head
 
@@ -67,7 +67,6 @@ def _sim_view(ball, joints, aim):
     """A stub node seeing the simulated picture (no ROS graph needed)."""
     pytest.importorskip('cv_bridge')
     from rclpy.clock import Clock
-    from cv_bridge import CvBridge
     from sensor_msgs.msg import CameraInfo, JointState
     from mini_golf.devtools.sim import robot_model as rm, sensors, world as wm
     from mini_golf.devtools.sim.fake_node import FakeHelloNode, FakeTF
@@ -84,8 +83,9 @@ def _sim_view(ball, joints, aim):
     n.tf2_buffer = FakeTF(n)
     cam = rm.head_frames(pan, tilt)['camera_color_optical_frame']
     bgr, depth = sensors.render_camera(n.world, cam, body=FakeHelloNode.body(n))
-    bridge, stamp = CvBridge(), clock.now().to_msg()
-    n.latest_color, n.latest_depth = bridge.cv2_to_imgmsg(bgr, 'bgr8'), bridge.cv2_to_imgmsg(depth, '16UC1')
+    stamp = clock.now().to_msg()
+    from mini_golf.ros_utils import image_msg       # not cv_bridge: it fails on the robot (R3)
+    n.latest_color, n.latest_depth = image_msg(bgr, 'bgr8'), image_msg(depth, '16UC1')
     for m in (n.latest_color, n.latest_depth):
         m.header.frame_id, m.header.stamp = 'camera_color_optical_frame', stamp
     n.depth_info = CameraInfo(width=rm.IMAGE_W, height=rm.IMAGE_H,
