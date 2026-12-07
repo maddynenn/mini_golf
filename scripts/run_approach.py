@@ -29,7 +29,10 @@ What happens:
    fails, it stops and says why (--no-stance-check to skip).
 2. N2: drive there with the club tucked (Nav2 with the ball marked as an
    obstacle, or odometry round it).
-3. N4: turn, set the arm extension and step forward or back, re-measuring the
+3. The ball is re-measured from the staging pose (closer, so more accurate: R3's
+   first look was ~12 cm off) and the shot is aimed from there; it stops if the
+   ball isn't within 30 cm of the first look.
+   N4: turn, choose the arm extension and step forward or back, re-measuring the
    ball each time, until it is 20 cm in front of the club head within 1 cm and
    the heading within 0.5 deg; then the blind 20 cm forward.
    Logs `Lined up: ...` with the errors at the last look and the blind move.
@@ -102,6 +105,7 @@ def run(node, given_ball, given_target, do_show, do_check, driver, blind, swing_
 
 
 _picture = stroke.picture
+remeasure_ball = stroke.remeasure_ball      # after the drive: R3's first look was ~12 cm off
 
 
 def _run(node, rec, log, given_ball, given_target, do_show, do_check, driver, blind, swing_speed,
@@ -162,6 +166,23 @@ def _run(node, rec, log, given_ball, given_target, do_show, do_check, driver, bl
         log.error(f'Staging failed: {why}')
         rec.finish(result='staging failed', reason=why)
         return False
+
+    # Re-measure the ball from here (R3: the first look, from further away, was
+    # ~12 cm off) and aim the straight shot at the target from where it really is.
+    close, why = remeasure_ball(node, frame, ball, exclude)
+    rec.update(ball_close=close, remeasure_problem=why or None)
+    _picture(node, rec, 'close', frame, ball=close, expected=ball, pin=pin)
+    if close is None:
+        log.error(f'Not lined up: {why}')
+        arm.tuck(node)
+        rec.finish(result='ball lost after staging', reason=why)
+        return False
+    shift = math.dist(close, ball)
+    pose_was, ball = pose, close
+    pose = shot.shot_pose(ball, target)
+    log.info(f'Ball re-measured from staging: ({ball[0]:.2f}, {ball[1]:.2f}), {shift * 100:.0f} cm from the '
+             f'first look; shot heading {math.degrees(pose[2]):.1f} deg (was {math.degrees(pose_was[2]):.1f})')
+    rec.update(shot_pose_close=pose)
 
     r = approach.align(node, pose[2], frame, ball, blind=blind, exclude=exclude,
                        on_look=stroke.look_logger(node, rec))

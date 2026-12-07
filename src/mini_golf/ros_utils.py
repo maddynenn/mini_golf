@@ -40,3 +40,22 @@ def run_node(name, fn, *args):
     result = fn(node, *args)
     rclpy.shutdown()
     return result
+
+
+def image_msg(array, encoding):
+    """A sensor_msgs/Image of a numpy image (H x W x C, or H x W), without
+    cv_bridge: on the robot, cv_bridge's cv2_to_imgmsg fails for 'bgr8'
+    (KeyError: 16, a mismatch between its OpenCV and cv_bridge builds), which
+    broke the tests and the simulator there (R3). Reading images
+    (imgmsg_to_cv2) works there and is still used by the robot's code."""
+    import numpy as np
+    from sensor_msgs.msg import Image
+    a = np.ascontiguousarray(array)
+    msg = Image()
+    msg.height, msg.width = int(a.shape[0]), int(a.shape[1])
+    msg.encoding = encoding
+    msg.is_bigendian = 0
+    channels = 1 if a.ndim == 2 else int(a.shape[2])
+    msg.step = int(a.shape[1] * channels * a.dtype.itemsize)
+    msg.data = a.tobytes()
+    return msg

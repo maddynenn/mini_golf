@@ -11,6 +11,7 @@ and the navigation launch (for TF; the map frame also needs localization):
     python3 ~/mini_golf/scripts/run_detection.py                       # 5 readings, map frame
     python3 ~/mini_golf/scripts/run_detection.py --frame base_link --n 20
     python3 ~/mini_golf/scripts/run_detection.py --frame base_link --pin 1.5 0.0
+    python3 ~/mini_golf/scripts/run_detection.py --frame base_link --keep-head   # after run_look_at.py
 
 --frame: map (default), odom, or base_link (relative to the robot: x forward,
 y left, from the middle of the base; easy to check with a tape measure).
@@ -18,6 +19,8 @@ y left, from the middle of the base; easy to check with a tape measure).
 --pin X Y: the target (bowling pin) stands at (X, Y) in --frame: its white
 pixels are ignored, so a ball touching it can still be found (the pin's size
 comes from target_shape in config/course.yaml).
+--keep-head: don't tilt the head to its usual pose; look wherever it points
+now (e.g. after run_look_at.py X Y).
 
 What good output looks like:
     - output/debug/debug_color.png shows the white golf ball somewhere in the frame.
@@ -38,8 +41,8 @@ from mini_golf.perception import ball_detector
 from mini_golf.ros_utils import run_node
 
 
-def detect(node, frame='map', n=5, pin=None):
-    ball_detector.setup(node)
+def detect(node, frame='map', n=5, pin=None, keep_head=False):
+    ball_detector.setup(node, tilt_head=not keep_head)
     # Save the current frame + white mask so we can eyeball them.
     ball_detector.save_debug_images(node)
     # Run detection a few times (the ball/robot are still, so it should be steady).
@@ -70,5 +73,7 @@ if __name__ == '__main__':
     p.add_argument('--n', type=int, default=5, help='number of readings (default 5)')
     p.add_argument('--pin', nargs=2, type=float, metavar=('X', 'Y'),
                    help='ignore the white pin standing at (X, Y) in --frame')
+    p.add_argument('--keep-head', action='store_true',
+                   help="leave the head where it is (e.g. after run_look_at.py)")
     a = p.parse_args()
-    run_node('detection_test', detect, a.frame, a.n, a.pin)
+    run_node('detection_test', detect, a.frame, a.n, a.pin, a.keep_head)

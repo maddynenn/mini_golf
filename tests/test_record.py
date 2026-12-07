@@ -145,3 +145,34 @@ def test_save_json(tmp_path):
     rec.stroke()
     name = rec.save_json('lidar', {'points': [(1.0, 2.0)]})
     assert json.load(open(os.path.join(rec.dir, name))) == {'points': [[1.0, 2.0]]}
+
+
+def test_log_copy_works_with_the_real_ros_logger(tmp_path):
+    """R3: every approach run crashed with 'Logger severity cannot be changed
+    between calls': rclpy refuses a different level from a line that logged
+    before, and the copy sent every level through one line."""
+    rclpy_logging = pytest.importorskip('rclpy.logging')
+    from types import SimpleNamespace
+    real = rclpy_logging.get_logger('test_log_copy')
+    node = SimpleNamespace(get_logger=lambda: real)
+    rec = record.GameRecord('approach', base_dir=str(tmp_path), settings={})
+    rec.capture_logs(node)
+    log = node.get_logger()
+    for _ in range(2):
+        log.info('an info line')
+        log.warn('a warning')
+        log.error('an error')
+        log.debug('a debug line')
+    text = open(os.path.join(rec.dir, 'log.txt')).read()
+    assert text.count('INFO  an info line') == 2 and text.count('ERROR an error') == 2
+
+
+def test_sim_logger_has_the_same_rule():
+    fake = pytest.importorskip('mini_golf.devtools.sim.fake_node')
+    log = fake.SimLogger('t')
+
+    def one_line(level, msg):
+        getattr(log, level)(msg)                # every level from this one line
+    one_line('info', 'a')
+    with pytest.raises(ValueError):
+        one_line('warn', 'b')

@@ -11,9 +11,13 @@ the club head, where the camera sees it, and then drives that far straight
 forward on odometry ("the blind move"). Moves, one at a time, re-measuring the
 ball (base_link, median of a few frames) after each:
   1. turn in place until the heading (odometry yaw) is the shot heading;
-  2. set the arm extension so the club head is level with the ball out to the
-     side (the club stays tucked: high and inside); if that needs an extension
-     outside SWING_EXTENSION_RANGE, sidestep instead (turn 90 deg, drive, turn back);
+  2. choose the arm extension that puts the club head level with the ball out
+     to the side; if that needs an extension outside SWING_EXTENSION_RANGE,
+     sidestep instead (turn 90 deg, drive, turn back). The arm itself is NOT
+     moved: it stays tucked while the robot looks (R3: an arm extended to ~0.3 m
+     sat between the camera and the ball and hid it at the last looks). The
+     swing (and run_approach.py --show) extends it to AlignResult.extension
+     when it lowers the club;
   3. drive straight forward or back until the ball is PRE_IMPACT_AHEAD in front
      of the club head;
 until all three are within tolerance, then the blind move. The base never gets
@@ -219,6 +223,8 @@ def align(node, shot_yaw, frame, ball_hint, club_model=None, ahead=PRE_IMPACT_AH
         log.info('approach: tucking the club first')
         arm.tuck(node)
     steps = []
+    joints = arm.joint_positions(node) or {}
+    extension = joints.get('wrist_extension', arm.TUCK_EXTENSION)   # chosen, not moved to
 
     def result(ok, reason, ball=None, extension=None, yaw_error=None, along=None, side=None,
                iterations=0, commanded=None, moved=None):
@@ -251,8 +257,6 @@ def align(node, shot_yaw, frame, ball_hint, club_model=None, ahead=PRE_IMPACT_AH
             log.error(f'approach {i}: {why}')
             return result(False, f'the ball isn\'t where it should be: {why}', last, iterations=i)
         last, hint, radius = ball, ball, MAX_JUMP
-        joints = arm.joint_positions(node) or {}
-        extension = joints.get('wrist_extension', 0.2)
         yaw_error = wrap(odom_target - pose[2])
         corr = plan_correction(ball, yaw_error, extension, club_model, ahead)
         step.update(yaw_error=yaw_error, extension=extension, correction=corr.kind, value=corr.value,
@@ -297,7 +301,7 @@ def align(node, shot_yaw, frame, ball_hint, club_model=None, ahead=PRE_IMPACT_AH
             _base_move(node, 'translate_mobile_base', corr.value)
             hint = (ball[0] - corr.value, ball[1])
         elif corr.kind == 'extend':
-            arm.move(node, {'wrist_extension': corr.value})
+            extension = corr.value              # for the swing; the arm stays tucked (see above)
         elif corr.kind == 'sidestep':
             _base_move(node, 'rotate_mobile_base', math.pi / 2)
             _base_move(node, 'translate_mobile_base', corr.value)

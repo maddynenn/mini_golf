@@ -21,11 +21,11 @@ wrist yaw) sweeps through the ball's position while low enough.
 """
 import collections
 import math
+import sys
 import threading
 import time
 from types import SimpleNamespace
 
-from cv_bridge import CvBridge
 from geometry_msgs.msg import TransformStamped
 from rclpy.node import Node
 from sensor_msgs.msg import CameraInfo, LaserScan
@@ -33,6 +33,7 @@ from sensor_msgs.msg import CameraInfo, LaserScan
 from mini_golf.devtools.sim import robot_model as rm
 from mini_golf.devtools.sim import sensors
 from mini_golf.manipulation import club
+from mini_golf.ros_utils import image_msg
 from mini_golf.robot_specs import ARM_END_OUT_AT_NO_EXTENSION, CLUB_DROP, GRIPPER_TIP_ABOVE_LIFT
 
 PHYSICS_RATE = 100.0        # Hz
@@ -48,13 +49,25 @@ TOPICS = ['/camera/color/image_raw', '/camera/aligned_depth_to_color/image_raw',
 
 
 class SimLogger:
-    """Prints like a ROS logger and remembers the last warning (prompts are warnings)."""
+    """Prints like a ROS logger and remembers the last warning (prompts are warnings).
+
+    Like rclpy's logger, it remembers every line of code that logs and raises
+    ValueError('Logger severity cannot be changed between calls.') if the same
+    line logs at a different level: the robot's logger does that, and a log
+    wrapper that sent every level through one line crashed every R3 run."""
 
     def __init__(self, name):
         self.name = name
         self.last_warn = ''
         self.lines = []
         self.hooks = []
+        self.callers = {}
+
+    def _check(self, level):
+        f = sys._getframe(2)                     # the line that called info/warn/...
+        key = (f.f_code.co_filename, f.f_lineno, f.f_lasti)
+        if self.callers.setdefault(key, level) != level:
+            raise ValueError('Logger severity cannot be changed between calls.')
 
     def _log(self, level, msg):
         line = f'[{level}] [{self.name}]: {msg}'
@@ -64,19 +77,29 @@ class SimLogger:
             hook(level, str(msg))
 
     def info(self, msg, *a, **k):
+        self._check('INFO')
         self._log('INFO', msg)
 
     def warn(self, msg, *a, **k):
+        self._check('WARN')
         self.last_warn = str(msg)
         self._log('WARN', msg)
 
-    warning = warn
+    def warning(self, msg, *a, **k):
+        self._check('WARN')
+        self.last_warn = str(msg)
+        self._log('WARN', msg)
 
     def error(self, msg, *a, **k):
+        self._check('ERROR')
         self._log('ERROR', msg)
 
+    def fatal(self, msg, *a, **k):
+        self._check('FATAL')
+        self._log('FATAL', msg)
+
     def debug(self, msg, *a, **k):
-        pass
+        self._check('DEBUG')
 
 
 class FakePublisher:
@@ -194,7 +217,6 @@ class FakeHelloNode(Node):
         self.lock = threading.RLock()
         self._stop = threading.Event()
         self._rng = rm.np.random.default_rng(seed)
-        self._bridge = CvBridge()
         self._threads = [threading.Thread(target=self._physics, daemon=True),
                          threading.Thread(target=self._scans, daemon=True)]
         if camera:
@@ -429,8 +451,8 @@ class FakeHelloNode(Node):
                                      self.joints['joint_head_tilt'])['camera_color_optical_frame']
                 stamp = self.get_clock().now().to_msg()      # when the picture is "taken"
             bgr, depth = sensors.render_camera(self.world, cam, self._rng, body=self.body())
-            color = self._bridge.cv2_to_imgmsg(bgr, 'bgr8')
-            dmsg = self._bridge.cv2_to_imgmsg(depth, '16UC1')
+            color = image_msg(bgr, 'bgr8')          # not cv_bridge: it fails on the robot (R3)
+            dmsg = image_msg(depth, '16UC1')
             for m in (color, dmsg, info):
                 m.header.frame_id, m.header.stamp = 'camera_color_optical_frame', stamp
             self._deliver('/camera/color/camera_info', info)

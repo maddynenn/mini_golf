@@ -36,6 +36,28 @@ from mini_golf.game import course, preswing, shot, shot_planner
 from mini_golf.game.shot_model import MODEL
 
 StrokeResult = namedtuple('StrokeResult', 'result ball hint reason')
+REPLAN_SHIFT = 0.25         # m: if the close look moves the ball more than this, re-plan the shot
+AT_PIN_P_HIT = 0.2          # a shot with at least this P(hit) is a shot at the pin (re-aimed at it)
+
+
+def reaim(ball_far, ball_close, pin, direction, speed, p_hit, model=None):
+    """(direction, speed) of a planned shot corrected for the ball being at
+    ball_close rather than ball_far (R3: the first, far look was ~12 cm off).
+    A shot at the pin (p_hit >= AT_PIN_P_HIT) keeps its small planned offset
+    from the line to the pin, now from the true ball, and its speed is changed
+    for the change in distance; a lay-up aims at the same landing point."""
+    model = MODEL if model is None else model
+    if p_hit >= AT_PIN_P_HIT:
+        old_line = math.atan2(pin[1] - ball_far[1], pin[0] - ball_far[0])
+        new_line = math.atan2(pin[1] - ball_close[1], pin[0] - ball_close[0])
+        d = math.dist(ball_close, pin) - math.dist(ball_far, pin)
+        new_speed = model.speed_for_distance(model.distance(speed) + d) if abs(d) > 0.05 else speed
+        return direction + (new_line - old_line), new_speed
+    roll = model.distance(speed)
+    aim = (ball_far[0] + roll * math.cos(direction), ball_far[1] + roll * math.sin(direction))
+    new_roll = math.dist(ball_close, aim)
+    new_speed = model.speed_for_distance(new_roll) if abs(new_roll - roll) > 0.05 else speed
+    return math.atan2(aim[1] - ball_close[1], aim[0] - ball_close[0]), new_speed
 VERIFY_RADIUS = 0.40        # m: a ball hint given by a person must be this close to a ball seen
 
 
@@ -84,6 +106,28 @@ def find_ball_in_view(node, frame, hint, exclude):
         return None, (f'{len(cands)} ball-like things in view: {listed}. Take away the ones that '
                       'aren\'t the ball, or say which it is'), cands
     return (cands[0][0], cands[0][1]), '', cands
+
+
+REMEASURE_RADIUS = 0.30     # m: the ball re-measured after the drive must be this close to the first look
+
+
+def remeasure_ball(node, frame, ball, exclude):
+    """(the ball re-measured from where the robot is now, near ball, or None; why
+    not). After the drive to staging the ball is ~1 m away, so this is more
+    accurate than the first look (R3: ~12 cm apart); the shot is aimed from it.
+    The club is tucked first: a stowed arm (safe to drive with) hangs across the
+    camera's view of the ball."""
+    from mini_golf.manipulation import arm
+    from mini_golf.perception import ball_detector, head
+    if not arm.is_tucked(node):
+        arm.tuck(node)
+    head.look_at(node, (ball[0], ball[1], ball_detector.BALL_RADIUS), frame)
+    m = ball_detector.measure_ball(node, frame=frame, n=5, exclude=exclude, near=ball,
+                                   near_radius=REMEASURE_RADIUS)
+    if m is None:
+        return None, (f'the ball isn\'t within {REMEASURE_RADIUS * 100:.0f} cm of where it was seen '
+                      f'({ball[0]:.2f}, {ball[1]:.2f}) after the drive')
+    return (m.x, m.y), ''
 
 
 def picture(node, rec, name, frame, ball=None, candidates=(), expected=None, pin=None):
@@ -203,6 +247,33 @@ def play_stroke(node, target, frame, rec, hint=None, given_ball=None, ask=True, 
         return done('failed', ball, 'could not drive to any of the shots\' staging poses')
     rec.update(chosen={'direction': chosen.direction, 'speed': chosen.speed, 'p_hit': chosen.p_hit,
                        'stance': chosen.stance.pose})
+
+    # 4b. re-measure the ball from the staging pose and re-aim (R3: ~12 cm off from far)
+    close, why = remeasure_ball(node, frame, ball, exclude)
+    picture(node, rec, 'close', frame, ball=close, expected=ball, pin=pin)
+    if close is None:
+        return done('failed', ball, why)
+    shift = math.dist(close, ball)
+    from mini_golf.game import feasibility
+    new_dir, new_speed = reaim(ball, close, pin, chosen.direction, chosen.speed, chosen.p_hit)
+    st = feasibility.stance(grid, close, new_dir, bias=MODEL.direction_bias)
+    log.info(f'Ball re-measured from staging: ({close[0]:.2f}, {close[1]:.2f}), {shift * 100:.0f} cm from the '
+             f'first look; shot {math.degrees(chosen.direction):+.1f} -> {math.degrees(new_dir):+.1f} deg, '
+             f'{chosen.speed:.2f} -> {new_speed:.2f} rad/s')
+    if shift > REPLAN_SHIFT or not st.ok:
+        log.warn(f'stroke: re-planning from the re-measured ball ({"moved " + format(shift, ".2f") + " m" if shift > REPLAN_SHIFT else "the re-aimed stance is blocked"})')
+        plan = shot_planner.plan_shot(grid, close, pin)
+        if plan.best is None:
+            return done('stuck', close, plan.reason)
+        c = plan.best
+        ok, why = shot.drive_to_staging(node, close, c.stance.pose, grid)
+        if not ok:
+            return done('failed', close, f'staging for the re-planned shot failed ({why})')
+        new_dir, new_speed, st = c.direction, c.speed, c.stance
+    ball = close
+    chosen = chosen._replace(direction=new_dir, speed=new_speed, stance=st)
+    rec.update(ball_close=close, shift=shift, chosen_close={'direction': new_dir, 'speed': new_speed,
+                                                            'stance': st.pose})
 
     # 5. the precise approach
     r = approach.align(node, chosen.stance.pose[2], frame, ball, exclude=exclude,

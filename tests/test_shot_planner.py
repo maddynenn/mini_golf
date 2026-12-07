@@ -90,3 +90,33 @@ def test_top_candidates_are_distinct_and_sorted():
     assert scores == sorted(scores, reverse=True) and len(p.top) >= 2
     dirs = [c.direction for c in p.top]
     assert all(abs(sp._wrap(a - b)) > sp.KEEP_APART - 1e-9 for i, a in enumerate(dirs) for b in dirs[i + 1:])
+
+
+# --- G4: re-aiming after the close look (R3: the far look was ~12 cm off) ---
+
+def test_reaim_a_shot_at_the_pin_keeps_pointing_at_it():
+    st = pytest.importorskip('mini_golf.game.stroke')
+    far, close, pin = (1.54, -0.58), (1.45, -0.75), (2.5, 0.0)     # 17 cm further from the pin
+    direct = math.atan2(pin[1] - far[1], pin[0] - far[0])
+    d, sp_ = st.reaim(far, close, pin, direct + math.radians(1.0), 1.5, 0.7, MODEL)
+    new_line = math.atan2(pin[1] - close[1], pin[0] - close[0])
+    assert d == pytest.approx(new_line + math.radians(1.0))      # the same 1 deg offset, from the true ball
+    longer = math.dist(close, pin) - math.dist(far, pin)
+    assert MODEL.distance(sp_) == pytest.approx(MODEL.distance(1.5) + longer, abs=0.01)
+
+
+def test_reaim_a_lay_up_aims_at_the_same_spot():
+    st = pytest.importorskip('mini_golf.game.stroke')
+    far, close, pin = (0.0, 0.0), (0.05, -0.1), (4.0, 0.5)
+    d0 = math.radians(7.0)
+    d, sp_ = st.reaim(far, close, pin, d0, 2.0, 0.0, MODEL)
+    roll = MODEL.distance(2.0)
+    aim = (roll * math.cos(d0), roll * math.sin(d0))
+    land = (close[0] + MODEL.distance(sp_) * math.cos(d), close[1] + MODEL.distance(sp_) * math.sin(d))
+    assert math.dist(land, aim) < 0.06
+
+
+def test_reaim_with_no_shift_changes_nothing():
+    st = pytest.importorskip('mini_golf.game.stroke')
+    assert st.reaim((1.0, 0.0), (1.0, 0.0), (2.0, 0.0), 0.1, 1.2, 0.8, MODEL) == pytest.approx((0.1, 1.2))
+    assert st.reaim((1.0, 0.0), (1.0, 0.0), (4.0, 0.0), 0.1, 2.0, 0.0, MODEL) == pytest.approx((0.1, 2.0))

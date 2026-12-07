@@ -27,11 +27,14 @@ import numpy as np
 
 from mini_golf.robot_specs import ARM_END_OUT_AT_NO_EXTENSION
 
+ARM_RADIUS = 0.045                  # m round the telescoping arm's line (0.06 before R3: R3's
+                                    # pictures showed the masked band wider than the arm, and
+                                    # the arm close to the ball's line in the image)
 Part = namedtuple('Part', 'a b radius')
 # a, b: TF frames (b == a: a sphere); radius: m.
 PARTS = [
-    Part('link_lift', 'link_arm_l0', 0.06),                 # the arm
-    Part('link_arm_l0', 'link_wrist_yaw', 0.06),
+    Part('link_lift', 'link_arm_l0', ARM_RADIUS),           # the arm
+    Part('link_arm_l0', 'link_wrist_yaw', ARM_RADIUS),
     Part('link_wrist_yaw', 'link_gripper_s3_body', 0.07),   # wrist and gripper
     Part('link_gripper_s3_body', 'link_grasp_center', 0.06),
     Part('link_aruco_top_wrist', 'link_aruco_top_wrist', 0.05),     # ArUco markers
@@ -53,7 +56,7 @@ BASE_KEEP_OUT = 0.22                # m, a ball's centre can't be this close to 
 # (x_min, x_max, y_min, y_max) in base_link, with the ball's radius and a margin
 # added; a rough outline (not measured: ~0.34 x 0.33 m plus the mast).
 BASE_BOX = (-0.42, 0.15, -0.23, 0.23)
-MARGIN_PX = 3                       # px added round every part
+MARGIN_PX = 2                       # px added round every part (3 before R3)
 STEP = 0.01                         # m between the points drawn along a part
 
 Capsule = namedtuple('Capsule', 'a b radius')
