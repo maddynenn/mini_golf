@@ -5,6 +5,7 @@
     prompt(node, message, choices=None)        log the message and wait for a key
                                                press in the terminal
 
+ask_for_help also notes the request and the answer in the run's game.json.
 Both return what was typed: '' for just Enter, or one of choices (e.g. 'y' /
 'n'), lower case. None if the terminal has no input (stdin closed), so the
 caller can stop instead of waiting forever.
@@ -46,7 +47,23 @@ def ask_for_help(node, reason, choices=None, repeat_every=REPEAT_EVERY, input_fn
     """Make the robot safe, then ask a person for help. Returns the answer as prompt()."""
     _make_safe(node)
     node.get_logger().error(f'HELP NEEDED: {reason}')
-    return prompt(node, f'HELP NEEDED: {reason}', choices, repeat_every, input_fn)
+    answer = prompt(node, f'HELP NEEDED: {reason}', choices, repeat_every, input_fn)
+    _record(reason, answer)
+    return answer
+
+
+def _record(reason, answer):
+    """Note the request in the run's game.json (game/record.py's latest record),
+    if there is one: every help request of a game is then counted there."""
+    import os
+    from mini_golf.game import record
+    rec = record.LAST
+    if rec is None or not os.path.isdir(rec.dir):
+        return
+    try:
+        rec.help(reason, answer=answer)
+    except Exception:                    # the log must never stop the robot
+        pass
 
 
 def _read_line(log, text, repeat_every, input_fn):

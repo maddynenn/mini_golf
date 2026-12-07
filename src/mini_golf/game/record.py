@@ -69,7 +69,34 @@ def current_settings():
             'target': course.TARGET, 'target_from_start': course.TARGET_FROM_START,
             'target_shape': course.TARGET_SHAPE, 'club_points': club.CLUB.points,
             'club_face_angle': club.FACE_ANGLE, 'swing_model': shot_model.MODEL.as_dict(),
-            'swing_calibrated': shot_model.MODEL.calibrated}
+            'swing_calibrated': shot_model.MODEL.calibrated,
+            'git': git_version(), 'config_files': config_files()}
+
+
+def git_version():
+    """The code the run used: commit, branch, and whether files were changed."""
+    import subprocess
+
+    def git(*args):
+        try:
+            return subprocess.run(['git', '-C', paths.REPO_ROOT, *args], capture_output=True,
+                                  text=True, timeout=5).stdout.strip()
+        except Exception:
+            return ''
+    return {'commit': git('rev-parse', '--short', 'HEAD'), 'branch': git('rev-parse', '--abbrev-ref', 'HEAD'),
+            'changed': git('status', '--porcelain', '--untracked-files=no').splitlines()}
+
+
+def config_files():
+    """The text of the config files the run read (course, club, swing calibration)."""
+    out = {}
+    for f in (paths.COURSE_FILE, paths.CLUB_FILE, paths.SWING_CALIBRATION_FILE):
+        try:
+            with open(f) as fh:
+                out[os.path.basename(f)] = fh.read()
+        except OSError:
+            out[os.path.basename(f)] = None
+    return out
 
 
 class GameRecord:
@@ -329,8 +356,15 @@ def load(folder):
 
 
 def load_grid(folder, name='obstacles'):
-    """(static, seen, origin, resolution) from a saved grid, or None."""
+    """(static, seen, origin, resolution) from a saved grid, or None. A game
+    saves one per stroke (NN_obstacles.npz): with the default name and no
+    obstacles.npz, the last stroke's."""
     path = os.path.join(folder, f'{name}.npz')
+    if name == 'obstacles' and not os.path.exists(path):
+        per_stroke = sorted(f for f in os.listdir(folder) if f.endswith('_obstacles.npz')) \
+            if os.path.isdir(folder) else []
+        if per_stroke:
+            path = os.path.join(folder, per_stroke[-1])
     if not os.path.exists(path):
         return None
     d = np.load(path)

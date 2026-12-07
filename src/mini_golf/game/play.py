@@ -70,9 +70,10 @@ def next_step(result, hint, fails, ask):
     return Step('stop', None, f'unknown stroke result {result!r}')
 
 
-def _localized(node, log, ask):
+def _localized(node, log, ask, rec=None):
     """On the course: True if AMCL's pose is good (asking the person to fix it
-    once if not). In the test room: True."""
+    once if not). In the test room: True. Each check is a 'localization' event
+    in rec."""
     if not course.USE_MAP:
         return True
     from mini_golf.game import help
@@ -81,11 +82,22 @@ def _localized(node, log, ask):
         ok, report = localization.check(node, lambda: time.sleep(0.1))
         for line in report:
             log.info(f'localization: {line}')
+        if rec is not None:
+            rec.event('localization', ok=ok, attempt=attempt, report=report,
+                      pose=_pose(node))
         if ok:
             return True
         if attempt == 1 and ask:
             help.ask_for_help(node, 'not localized: set "2D Pose Estimate" in RViz again, then press Enter')
     return False
+
+
+def _pose(node):
+    try:
+        from mini_golf.navigation import goal
+        return goal.world_pose(node, course.world_frame())
+    except Exception:
+        return None
 
 
 def play_game(node, rec, target=None, given_ball=None, hint=None, ask=True, max_strokes=None,
@@ -105,7 +117,7 @@ def play_game(node, rec, target=None, given_ball=None, hint=None, ask=True, max_
     goal.setup(node)
     frame = course.world_frame()
     ball_detector.FLOOR_FRAME = frame
-    if not _localized(node, log, ask):
+    if not _localized(node, log, ask, rec):
         log.error('Not localized: set "2D Pose Estimate" in RViz, check with scripts/check_localization.py')
         rec.finish(result='not localized')
         return GameResult('stopped', 0, 0, 'not localized')
@@ -119,21 +131,19 @@ def play_game(node, rec, target=None, given_ball=None, hint=None, ask=True, max_
     else:
         arm.tuck(node)
 
-    strokes = helps = fails = 0
+    strokes = fails = 0
     result, reason = 'stopped', ''
     while True:
         if max_strokes is not None and strokes >= max_strokes:
             result, reason = 'max strokes', f'{strokes} strokes'
             break
-        if strokes and not _localized(node, log, ask):
+        if strokes and not _localized(node, log, ask, rec):
             result, reason = 'stopped', 'not localized'
             break
         strokes += 1
         r = stroke.play_stroke(node, target, frame, rec, hint=hint,
                                given_ball=given_ball if strokes == 1 else None, ask=ask)
         fails = fails + 1 if r.result == 'failed' else 0
-        if r.result == 'stuck' and ask:
-            helps += 1                              # play_stroke asked the person to move it
         step = next_step(r.result, r.hint, fails, ask)
         rec.event('after stroke', stroke_result=r.result, reason=r.reason, ball=r.ball,
                   next=step.action, message=step.message)
@@ -146,9 +156,7 @@ def play_game(node, rec, target=None, given_ball=None, hint=None, ask=True, max_
             result, reason = 'stopped', step.message
             break
         if step.action == 'help':
-            helps += 1
-            answer = help.ask_for_help(node, step.message + ' (or type s to stop)')
-            rec.help(step.message, answer=answer)
+            answer = help.ask_for_help(node, step.message + ' (or type s to stop)')   # recorded in rec
             if answer is None or answer == 's':
                 result, reason = 'stopped', 'stopped by the person'
                 break
@@ -162,5 +170,6 @@ def play_game(node, rec, target=None, given_ball=None, hint=None, ask=True, max_
     except Exception as e:
         log.warn(f'game: tuck failed ({e})')
     log.info(f'Game over: {result.upper()} after {strokes} stroke(s) ({reason})')
+    helps = len(rec.data.get('help', []))      # every request (help.ask_for_help records them)
     rec.finish(result=result, strokes=strokes, help=helps, reason=reason)
     return GameResult(result, strokes, helps, reason)

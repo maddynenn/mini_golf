@@ -52,6 +52,16 @@ def test_record_round_trip(tmp_path):
     assert seen.sum() == 1 and res == pytest.approx(0.05)
 
 
+def test_load_grid_finds_the_last_strokes_map(tmp_path):
+    ob = pytest.importorskip('mini_golf.world.obstacles')
+    rec = record.GameRecord('game', base_dir=str(tmp_path), settings=SETTINGS)
+    for n, size in ((1, 2.0), (2, 3.0)):
+        rec.grid(ob.ObstacleGrid.empty((0.0, 0.0), size=size), name=f'{n:02d}_obstacles')
+    static, _, _, res = record.load_grid(rec.dir)
+    assert static.shape[0] * res == pytest.approx(3.0, abs=0.1)
+    assert record.load_grid(rec.dir, '01_obstacles')[0].shape[0] * res == pytest.approx(2.0, abs=0.1)
+
+
 def test_two_records_in_the_same_second_get_different_folders(tmp_path):
     a = record.GameRecord('x', base_dir=str(tmp_path), settings=SETTINGS)
     b = record.GameRecord('x', base_dir=str(tmp_path), settings=SETTINGS)
@@ -61,6 +71,13 @@ def test_two_records_in_the_same_second_get_different_folders(tmp_path):
 def test_current_settings_has_the_course_and_models():
     s = record.current_settings()
     assert {'use_map', 'target_shape', 'swing_model', 'club_points'} <= set(s)
+
+
+def test_settings_record_the_code_version_and_config_files():
+    s = record.current_settings()
+    assert s['git']['commit'] and isinstance(s['git']['changed'], list)
+    assert set(s['config_files']) == {'course.yaml', 'club.yaml', 'swing_calibration.yaml'}
+    assert 'use_map' in s['config_files']['course.yaml']
 
 
 def test_show_game_summary_and_picture(tmp_path):
