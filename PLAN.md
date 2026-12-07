@@ -282,7 +282,7 @@ Update this table as work progresses.
 | G1 | Ball roll model (simulate a shot on the grid) | Code ready | | Branch `gp-g1-ball-model`. Tune `restitution` and check `decel` against R2/R3 logs (R1's 0.10 m/s² is doubtful) |
 | G2 | Playability, standing spot and swing arc checks, distance-to-pin field | Robot-tested (refusals) | 2026-12-05 | `game/feasibility.py`. R2: both stance refusals (a box in the swing path) were right. Now allows for the 27 cm putter head (13.5 cm either side of the ball) |
 | G3 | Shot selection (sampling and scoring) | Code ready (not merged) | | Branch `gp-g3-shot-planner` (kept off `golf-planning` for now): `game/shot_planner.py`, `scripts/plan_shot.py`. Under 1 s per plan |
-| G4 | One stroke end to end (`run_stroke.py`) | Not started | | After G3; every piece it chains is built (P6, P3, G3, N2, N4, N5, M1/M2, P4, P5) |
+| G4 | One stroke end to end (`run_stroke.py`) | Code ready (not merged) | | Branch `gp-g4-stroke` (from `gp-g3-shot-planner`; kept off `golf-planning`): `game/stroke.py`, `scripts/run_stroke.py`; the sim's shots now follow the calibration. Test in R4 |
 | G5 | Game loop (`play.py`) | Not started | | |
 
 ---
@@ -1673,19 +1673,53 @@ if you change them.
 
 #### G4. One stroke end to end
 
-- **Build:** `game/stroke.py`.
-  - `play_stroke(node, state)`: (re)locate the ball (P6), locate the pin (P3),
-    plan (G3), stage (N2), align (N4), check (N5), swing (M1/M2), track (P4),
-    judge (P5).
-  - It returns the result and the new ball hint.
-  - Each step logs to F5.
-  - On failure of one step, retry or fall back as described in each package;
-    otherwise ask for help.
-  - `scripts/run_stroke.py`: one stroke from wherever the robot is, then stop.
-- **Offline test:** F3 scenario runs.
-- **Robot test (R3):** single strokes, starting with short straight shots
-  (1–2 m) in open floor, then with an obstacle, then a bank shot. Record each
-  stroke's predicted against actual rest position (F5).
+- **Built** (branch `gp-g4-stroke`, from `gp-g3-shot-planner`; not merged into
+  `golf-planning`): `game/stroke.py`.
+  - `play_stroke(node, target, frame, rec, hint=None, given_ball=None,
+    ask=True, swing_shot=True)` returns a `StrokeResult(result, ball, hint,
+    reason)`; result is `hit`, `miss`, `unsure`, `stuck`, `not found`,
+    `failed` or (dry run) `lined up`; `ball` and `hint` are for the next
+    stroke.
+  - The steps:
+    1. the pin (`locate_pin`: camera and lidar near the target), excluded from
+       then on;
+    2. the ball: from the last stroke's hint (P6, which can drive to a
+       viewing spot and ask), or the one ball-like thing in view
+       (`find_ball_in_view`, which refuses if there are several), or near a
+       rough position a person gave;
+    3. the shot (G3) on the lidar's obstacle map; none = stuck (ask for
+       help);
+    4. the drive to the best shot's staging pose (N2), falling back to the
+       next shots if it fails;
+    5. the precise approach (N4) to that shot's heading;
+    6. the swing at the shot's speed and N4's extension, with the pre-swing
+       check (N5), the head aimed along the shot before the downswing, and the
+       ball tracked (P4, with the calibration's deceleration);
+    7. the judgement (P5; it asks when unsure, if `ask`).
+
+    The club is tucked at the end, whatever happened.
+  - Every step goes into the stroke's record: the pin, the ball and the
+    candidates, the plan's top 5 and its picture, each staging try, every look
+    of the approach (pictures), the swing's motion, the track, the judgement.
+  - `locate_pin`, `find_ball_in_view`, `picture`, `look_logger` are shared with
+    `run_approach.py` (moved here from it).
+  - `scripts/run_stroke.py --target X Y [--ball X Y | --hint X Y] [--dry-run]
+    [--no-ask] [--driver]`: one stroke, logged like `run_approach.py`
+    (`log.txt`, `trace.csv`, pictures, Ctrl-C).
+  - **The simulator's shots now follow the calibration**
+    (`World.use_calibrated_swing`, scenarios `stroke_*`): the distance for the
+    wrist speed, the bias left of the heading, the scatter and the
+    deceleration of `config/swing_calibration.yaml` (R2's). The simulated
+    person answers "did the ball touch the pin?" truthfully.
+- **Offline test** (done, `tests/test_sim.py`): in the open (1.2 m) a full
+  stroke lines up, swings, tracks and judges, and the judgement matches
+  whether the ball really touched the pin (it was a hit); round a box: a lay-up
+  that ends closer (0.74 m from the pin, the plan said ~0.70); a dry run lines
+  up without swinging; a ball against a wall is reported stuck. Also run by
+  hand: a pin 3.3 m away (a lay-up, 1.7 m short), and a second stroke from the
+  first one's hint (found by the search, 0.44 m from the pin).
+- **Robot test (R4):** `run_stroke.py` in the open (1–1.5 m), then with a box,
+  then from a hint; check the logs (`output/games/<time>_stroke/`).
 
 #### G5. Game loop
 
@@ -2091,3 +2125,8 @@ Note strokes per game and every help request, with its cause.
   stance, speeds across the calibration, noisy rolls with bounces, scored by
   P(hit) and where misses end by ball path; coarse to fine, under 1 s) and
   `scripts/plan_shot.py`.
+- 2026-12-07: G4 (branch `gp-g4-stroke`, from `gp-g3-shot-planner`, not merged
+  on request): `game/stroke.py` (pin, ball, plan, staging with fallbacks,
+  approach, checked swing with tracking, judgement; all logged) and
+  `scripts/run_stroke.py`; the simulator's shots follow the calibration
+  (`use_calibrated_swing`, `stroke_*` scenarios).

@@ -426,6 +426,22 @@ looks: ...`.
 - Repeat from three approach angles (put the ball at different places around the
   robot). The R2 numbers: the final errors logged, and the tape measurements.
 
+### 4b. One stroke (G4)
+
+```bash
+python3 ~/mini_golf/scripts/run_stroke.py --target X Y [--ball X Y | --hint X Y] [--dry-run] [--no-ask]
+```
+
+It finds the pin (camera and lidar) and the ball (the one ball-like thing in view,
+or the nearest to `--ball`, or by searching from `--hint`), chooses the shot
+(`shot 1..5: direction, speed, P(hit), where misses end`), drives to the best
+shot's staging pose, lines up (`approach N: ...`, `Lined up in N looks: ...`),
+runs the pre-swing check, swings at the chosen speed, follows the ball and
+judges it: `Stroke 1: HIT / MISS / UNSURE / STUCK / NOT FOUND / FAILED (reason)`
+and `Result: ...; the ball is now at (...)`. `--dry-run` stops after lining up.
+Everything is logged in `output/games/<time>_stroke/` (as for `run_approach.py`,
+plus the plan's picture and the track).
+
 ### 5. Swing
 
 With the robot lined up from C.4 (clear the area around the arm):

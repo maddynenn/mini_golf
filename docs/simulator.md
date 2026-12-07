@@ -63,6 +63,7 @@ odom origin, facing +x, stowed):
 | `search_hidden` | Ball at (2.7, 0.05) behind a 60 cm box at (2, 0): `run_search.py --hint 2.7 0.0` must drive to see it |
 | `search_open` | Ball at (2.1, -0.35) in the open: `--hint 2.0 -0.3` finds it at the hint, `--hint 2.0 1.2` by the sweep |
 | `approach`, `arc_box` | Ball at (1.5, -1.0), pin at (3.5, 0); `arc_box` adds a box in the club's follow-through: `run_approach.py --ball 1.5 -1.0 --target 3.5 0.0 [--swing 2.0]` |
+| `stroke_open`, `stroke_far`, `stroke_box`, `stroke_stuck` | For `run_stroke.py`, with **shots like the robot's**: the ball rolls the calibration's distance for the wrist speed, leaves its bias left of the heading, with its scatter, and slows at its deceleration (`World.use_calibrated_swing`). The ball 1.2 m from the pin in the open; the pin 3.3 m away (a lay-up); a box between ball and pin; the ball against a wall (stuck) |
 | `hit_check` | Pin at (2, 0), no ball; for `run_hit_check.py --pin 2.0 0.0`: the simulated person puts the ball 1 m short of the pin and rolls it straight at it, 6 cm past its edge, well past it, then too slowly (in turn), and answers truthfully whether it touched |
 
 ## Not simulated yet

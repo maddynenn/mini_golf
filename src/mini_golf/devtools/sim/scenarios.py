@@ -32,6 +32,17 @@ SCENARIOS = {
     # (approach_pin). run_approach.py --target 2.5 0.0 [--ball 1.5 -1.0].
     'approach_r2': dict(ball=(1.5, -0.7), pin=(2.5, 0.0), decoys=[(2.72, -1.05, 0.025), (1.02, 0.82, 0.025)]),
     'approach_pin': dict(ball=(1.5, -0.7), pin=(2.5, 0.0)),
+    # run_stroke.py: shots like the real robot's (R2's calibration: distance by speed,
+    # the leftward bias, the scatter). The ball 1.2 m from the pin in the open; the
+    # pin 4 m away (a lay-up); a box between the ball and the pin.
+    'stroke_open': dict(ball=(1.5, -0.7), pin=(2.5, 0.0), calibrated_swing=True),
+    'stroke_far': dict(ball=(1.2, -0.5), pin=(4.5, 0.5), calibrated_swing=True),
+    'stroke_box': dict(ball=(1.0, -0.6), pin=(3.0, -0.6), boxes=[(2.0, -0.6, 0.25, 0.5)],
+                       calibrated_swing=True),
+    # ...and the ball 4 cm from a wall 1.5 m to the robot's right: stuck (the 27 cm
+    # putter head can't get to it from any direction)
+    'stroke_stuck': dict(room=(-1.0, 4.0, -1.5, 1.5), ball=(1.2, -1.5 + 0.021 + 0.04), pin=(3.0, 0.0),
+                         calibrated_swing=True),
     # run_hit_check.py: the pin 2 m ahead; the person rolls the ball from 1 m short
     # of it: straight at it, then 6 cm past its edge, then well past it, then too slow.
     'hit_check': dict(ball=None, pin=(2.0, 0.0),
@@ -46,6 +57,9 @@ def make(name, **overrides):
     kw = dict(SCENARIOS[name])
     kw.update(overrides)
     rolls = kw.pop('hand_rolls', None)
+    calibrated = kw.pop('calibrated_swing', False)
     w = World(**kw)
     w.hand_rolls = rolls          # the simulated person's hand rolls, in turn (runner.Answerer)
+    if calibrated:
+        w.use_calibrated_swing()  # shots like the robot's (config/swing_calibration.yaml)
     return w

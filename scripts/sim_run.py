@@ -29,7 +29,7 @@ SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 if __name__ == '__main__':
     p = argparse.ArgumentParser(description='Run a robot script against a simulated robot.',
                                 usage='sim_run.py [options] SCRIPT [ARGS...]')
-    p.add_argument('--scenario', default='open', help='open, club, empty, boxes, pin_touch, hit_check, approach, arc_box, search_hidden, search_open, approach_r2, approach_pin')
+    p.add_argument('--scenario', default='open', help='open, club, empty, boxes, pin_touch, hit_check, approach, arc_box, search_hidden, search_open, approach_r2, approach_pin, stroke_open, stroke_far, stroke_box')
     p.add_argument('--speed', type=float, default=1.0, help='times faster than real time')
     p.add_argument('--ball', nargs=2, type=float, metavar=('X', 'Y'), help='put the ball here (odom)')
     p.add_argument('--pin', nargs=2, type=float, metavar=('X', 'Y'), help='put the pin here (odom)')

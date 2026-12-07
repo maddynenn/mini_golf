@@ -197,3 +197,38 @@ def test_approach_checks_a_wrong_ball_hint_with_the_camera():
                         '0.0', '--ball', '1.5', '-1.0', '--check', timeout=400)
     assert 'Ball checked: at (1.50, -0.70)' in out and 'Lined up in' in out, out[-2000:]
     assert 'base touched ball' not in out and 'hit' not in _events(out)
+
+
+
+# G4: one stroke end to end, with shots like the robot's (R2's calibration)
+
+def _stroke(scenario, *args, speed='3'):
+    return sim_run('--speed', speed, '--scenario', scenario, 'run_stroke.py', '--no-ask', *args, timeout=900)
+
+
+def test_stroke_in_the_open_swings_tracks_and_judges():
+    code, out = _stroke('stroke_open', '--target', '2.5', '0.0')
+    assert 'Lined up in' in out and 'pre-swing check: ok' in out, out[-3000:]
+    assert 'track: stopped' in out and 'hit check:' in out, out[-3000:]
+    assert ('Stroke 1: HIT' in out) == ("'pin_hit'" in _events(out)), out[-800:]   # judged right
+    assert 'base touched ball' not in out
+
+
+def test_stroke_round_a_box_lays_up_closer():
+    import re
+    code, out = _stroke('stroke_box', '--target', '3.0', '-0.6')
+    assert 'Stroke 1:' in out and 'base touched ball' not in out, out[-3000:]
+    m = re.search(r'sim: exit code \d+; ball \(([-\d.]+), ([-\d.]+)\)', out)
+    assert m, out[-500:]
+    ball = (float(m.group(1)), float(m.group(2)))
+    assert math.dist(ball, (3.0, -0.6)) < 1.2                     # from 2.0 m, round the box
+
+
+def test_stroke_dry_run_lines_up_without_swinging():
+    code, out = _stroke('stroke_open', '--target', '2.5', '0.0', '--dry-run', speed='5')
+    assert 'Stroke 1: LINED UP' in out and 'downswing' not in out, out[-2000:]
+
+
+def test_stroke_stuck_ball_is_reported():
+    code, out = _stroke('stroke_stuck', '--target', '3.0', '0.0', '--ball', '1.2', '-1.44', speed='5')
+    assert 'Stroke 1: STUCK' in out, out[-2000:]

@@ -92,6 +92,9 @@ class Answerer:
             w.place_ball(x + 1.5 * math.cos(a) - 0.3 * math.sin(a), y + 1.5 * math.sin(a) + 0.3 * math.cos(a))
         elif 'from the pin' in q and 'put the ball' in q and w.snapshot()['pin'] is not None:
             self.place_near_pin(_m_in(q, 'from the pin') or 1.0)    # run_hit_check.py
+        elif 'Did the ball touch the pin' in q:              # game/hit.check_hit, unsure
+            answer = 'y' if w.pin_hits > self.pin_hits_seen else 'n'
+            self.pin_hits_seen = w.pin_hits
         elif 'really touch the pin' in q:
             answer = 'y' if w.pin_hits > self.pin_hits_seen else 'n'   # the truth
             self.pin_hits_seen = w.pin_hits

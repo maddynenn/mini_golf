@@ -386,7 +386,10 @@ class FakeHelloNode(Node):
                 navigating = self.mode.data == 'navigation'
             head, vel, bottom = self.club_head()
             if bottom < 2 * sensors.BALL_RADIUS and math.hypot(*vel) > 0.05:
-                self.world.club_strike(head, vel, now)
+                with self.lock:
+                    yaw_rate = self.velocity['joint_wrist_yaw']
+                self.world.club_strike(head, vel, now, wrist_speed=abs(yaw_rate),
+                                       heading=self.world.snapshot()['base'][2])
             self.world.step(dt, now, navigating)
             self.world.check_base_contact(now)
             self.tf2_buffer.record()
