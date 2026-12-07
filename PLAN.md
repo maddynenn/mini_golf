@@ -281,7 +281,7 @@ Update this table as work progresses.
 | N6 | Localization re-check between strokes | Not started | | Before R4 (course only); needs a fake AMCL to test offline |
 | G1 | Ball roll model (simulate a shot on the grid) | Code ready | | Branch `gp-g1-ball-model`. Tune `restitution` and check `decel` against R2/R3 logs (R1's 0.10 m/s² is doubtful) |
 | G2 | Playability, standing spot and swing arc checks, distance-to-pin field | Robot-tested (refusals) | 2026-12-05 | `game/feasibility.py`. R2: both stance refusals (a box in the swing path) were right. Now allows for the 27 cm putter head (13.5 cm either side of the ball) |
-| G3 | Shot selection (sampling and scoring) | Not started | | Next after R2. Needs G1, G2 (done), R2's calibration. R1's ±3.8° scatter is ±20 cm at 3 m: expect lay-ups |
+| G3 | Shot selection (sampling and scoring) | Code ready (not merged) | | Branch `gp-g3-shot-planner` (kept off `golf-planning` for now): `game/shot_planner.py`, `scripts/plan_shot.py`. Under 1 s per plan |
 | G4 | One stroke end to end (`run_stroke.py`) | Not started | | After G3; every piece it chains is built (P6, P3, G3, N2, N4, N5, M1/M2, P4, P5) |
 | G5 | Game loop (`play.py`) | Not started | | |
 
@@ -1627,32 +1627,49 @@ if you change them.
 
 #### G3. Shot selection
 
-- **Build:** `game/shot_planner.py`, pure logic.
-  1. Candidate directions: all directions with `stance_ok` (for example every
-     2°, refined to 0.5° near good ones).
-  2. Candidate speeds: from M4's range (R1: 1.0–2.5 rad/s, about 1.1–2.8 m).
-     For direct lines to the pin, also the speed that reaches the pin plus
-     `OVERSHOOT`.
-  3. For each candidate, simulate N noisy launches (M4 `sample`, for example
-     N = 30) with G1. R1's scatter is ±3.8° (±20 cm sideways at 3 m, against a
-     ±6.4 cm hit window), so long direct shots will rarely score well.
-  4. Score = `P(hit) × W_HIT` + mean over misses of the rest-position value.
-     The value is `-distance_field(rest)`, with a large penalty if the rest
-     position isn't `playable`, and a smaller penalty near walls.
-  5. Prefer the best score.
-  6. Return the top candidates (so N2 can fall back) with their predicted rest
-     area.
-  7. If no candidate has `stance_ok`, the ball is stuck: ask for help.
-  - Speed: coarse to fine so planning takes under about 10 s.
-  - Logs the top 5 and saves a picture (paths drawn) to the game log.
-- **Offline test:**
-  - unit tests on scenarios: straight open shot picks the direct line; pin
-    behind a box picks a bank or lay-up; ball near a wall picks a shot away from
-    it;
-  - a check that rest positions are playable;
-  - F3 full games: hits in a few strokes on `straight`, `obstacle_between` and
-    `round_corner`.
-- **Robot test:** R3 (single strokes) and R4.
+- **Built** (branch `gp-g3-shot-planner`, not merged into `golf-planning`):
+  `game/shot_planner.py`, pure logic.
+  - `plan_shot(grid, ball, target, model=MODEL, target_radius=pin)` returns a
+    `Plan(best, top, reason, evaluated, seconds)`; each `Candidate` has the
+    direction (where the ball should go), the speed, `p_hit`, the score, the
+    misses' mean value, the simulated rest points, the stance
+    (`feasibility.stance`: the robot's pose, facing the direction minus the
+    bias) and the mean rest.
+  - Two maps: the lidar's, with the pin as an obstacle, for the robot's
+    stance; and a copy with the pin left out (`ignore_disc`, 9 cm), for the
+    ball, which treats the pin as the target (`ball_model.simulate`).
+  - Directions every 5° round the ball (and the direct line) with an ok
+    stance and a 0.3 m free run; speeds: 6 across the calibrated range, plus
+    on the direct line the speed that rolls to the pin + 0.4 m.
+  - Each candidate: 16 noisy launches (the calibration's distance and
+    direction scatter; the direction noise is round the shot direction, since
+    the stance allowed for the bias). Score = P(hit) × 6 m + the misses' mean
+    value: −(distance to the pin by ball path), −1 m if the rest is within
+    15 cm of an obstacle, −10 m if the pin can't be reached from there.
+  - The best 4 (at least 10° apart) are refined: ±4° in 1° steps, three
+    speeds, 48 launches each. The top 5 (at least 6° apart, so a fallback is a
+    different shot) are returned.
+  - No direction with an ok stance: `best` is None, "the ball is stuck" (ask
+    for help).
+  - `describe(c, ball, target)` and `draw(grid, ball, target, plan)` for logs.
+  - `scripts/plan_shot.py --ball X Y --target X Y [--box ...] [--room ...]
+    [--grid DIR]` runs it offline (a saved run's `obstacles.npz` works),
+    prints the top 5 and the stance, and saves a picture.
+- **Offline test** (done, `tests/test_shot_planner.py`, with R2's calibration):
+  - open floor, 1.2 m: straight at the pin (within 3°), P(hit) over 50 %
+    (about 77 %), the speed reaches the pin, under 10 s (under 1 s);
+  - a pin 4 m away (beyond the 1.8 m longest roll): a lay-up most of the way;
+  - a box in the way: played round it (35° off), ending closer by ball path,
+    never in the box; the fallbacks include going round the other side;
+  - a ball 5 cm from a wall is stuck: the 27 cm putter head's toe would hit the
+    wall in every direction, so the robot must ask for help; 40 cm from the
+    wall it plays away from it;
+  - the chosen shot's rest is playable; the same seed gives the same plan;
+    the top candidates are distinct and sorted.
+- **Not done yet:** bank shots only come out of the search when the roll is
+  long enough (R2's 1.8 m rarely is); the ball model's restitution (0.6) is
+  untuned. Use in the game: G4.
+- **Robot test:** through G4 (`run_stroke.py`) in R4.
 
 #### G4. One stroke end to end
 
@@ -2069,3 +2086,8 @@ Note strokes per game and every help request, with its cause.
   chosen ball, the expected position, the pin, the masked body), each look's
   numbers, the stance map and the pre-swing lidar scan; `run_hit_check.py` and
   `run_search.py` save the log and trace. So R3 needs only the output tarball.
+- 2026-12-07: G3 (branch `gp-g3-shot-planner`, not merged into
+  `golf-planning` on request): `game/shot_planner.py` (directions with an ok
+  stance, speeds across the calibration, noisy rolls with bounces, scored by
+  P(hit) and where misses end by ball path; coarse to fine, under 1 s) and
+  `scripts/plan_shot.py`.
