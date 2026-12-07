@@ -171,6 +171,9 @@ def report_and_save(log, csv_paths, save, rec=None, skip=()):
              f'{model.decel:.2f} m/s^2, direction {math.degrees(model.direction_bias):+.1f} '
              f'+/- {math.degrees(model.direction_sd):.1f} deg, distance +/- '
              f'{model.distance_sd * 100:.0f} %')
+    if model.table:
+        log.info('Distance by speed (used instead of the power law): ' +
+                 ', '.join(f'{sp:.1f} rad/s {d:.2f} m' for sp, d in model.table))
     if save:
         shot_model.save(model, note=f'{model.shots} shots')
         log.info(f'Saved {paths.SWING_CALIBRATION_FILE}')

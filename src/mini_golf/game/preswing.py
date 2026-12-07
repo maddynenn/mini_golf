@@ -9,7 +9,8 @@ spot), so the ball can't be re-measured there. Instead:
     front of the club head) at N4's last camera measurement;
   - the blind move went as commanded: odometry within ODOM_TOL of it;
   - no lidar return (/scan_filtered, in base_link) is in the area the club
-    sweeps: within the club's reach (+ ARC_MARGIN) of the wrist, between the
+    sweeps: within the club's reach + the putter head's toe (+ ARC_MARGIN) of
+    the wrist, between the
     backswing and the follow-through angles (+ ARC_ANGLE_MARGIN). Returns
     within CLUB_SELF_ANGLE of the club's angle now are the club itself (it is
     lowered at the backswing when this runs) and are ignored. The lidar is 17 cm
@@ -17,6 +18,7 @@ spot), so the ball can't be re-measured there. Instead:
 """
 import math
 
+from mini_golf.game.feasibility import CLUB_TOE
 from mini_golf.robot_specs import ARM_END_OUT_AT_NO_EXTENSION
 
 BALL_TOL = 0.02             # m
@@ -47,7 +49,7 @@ def arc_intrusions(points, wrist, reach, from_yaw, to_yaw, club_yaw=None):
     out = []
     for p in points:
         r = math.hypot(p[0] - wrist[0], p[1] - wrist[1])
-        if not ARC_INNER <= r <= reach + ARC_MARGIN:
+        if not ARC_INNER <= r <= reach + CLUB_TOE + ARC_MARGIN:
             continue
         a = club_angle(wrist, p)
         if not lo <= a <= hi:

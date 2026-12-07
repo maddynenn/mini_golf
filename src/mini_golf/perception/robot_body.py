@@ -42,7 +42,8 @@ PARTS = [
 FRAMES = sorted({p.a for p in PARTS} | {p.b for p in PARTS})
 CLUB_FROM = 'link_grasp_center'     # the club's shaft starts here...
 CLUB_SHAFT_RADIUS = 0.03            # m
-CLUB_HEAD_RADIUS = 0.06             # m, around the head's middle
+CLUB_HEAD_RADIUS = 0.04             # m, round the putter head's line (it is 27 cm long along
+                                    # its face, which points out from the wrist at impact)
 CLUB_HEAD_Z = 0.04                  # m, the head's middle above the floor
 BASE_KEEP_OUT = 0.22                # m, a ball's centre can't be this close to base_link
                                     # (the base is ~0.34 m across, plus the ball's radius)
@@ -85,8 +86,26 @@ def capsules(frame_points, joints=None, club_model=None):
         head = club_head(joints, club_model)
         if CLUB_FROM in frame_points:
             out.append(Capsule(tuple(frame_points[CLUB_FROM]), head, CLUB_SHAFT_RADIUS))
-        out.append(Capsule(head, head, CLUB_HEAD_RADIUS))
+        out.append(Capsule(*club_head_ends(joints, club_model), CLUB_HEAD_RADIUS))
     return out
+
+
+def club_head_ends(joints, club_model=None):
+    """The putter head's two ends (x, y, z) in base_link: along its face, which
+    points out from the wrist yaw axis, CLUB_TOE either side of its middle."""
+    from mini_golf.game.feasibility import CLUB_TOE
+    e = joints['wrist_extension']
+    mx, my, mz = club_head(joints, club_model)
+    wx, wy = mx, my                                    # direction from the wrist to the head
+    if club_model is None:
+        from mini_golf.manipulation import club
+        club_model = club.CLUB
+    wx0 = club_model.head(e)[0]
+    wy0 = -(ARM_END_OUT_AT_NO_EXTENSION + e)
+    dx, dy = wx - wx0, wy - wy0
+    n = math.hypot(dx, dy) or 1.0
+    ux, uy = dx / n, dy / n
+    return ((mx - CLUB_TOE * ux, my - CLUB_TOE * uy, mz), (mx + CLUB_TOE * ux, my + CLUB_TOE * uy, mz))
 
 
 def body_mask(caps, cam_from_base, k, sx, sy, width, height, margin_px=MARGIN_PX, step=STEP):

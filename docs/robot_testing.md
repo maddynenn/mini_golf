@@ -498,9 +498,11 @@ move it (`move it 3 cm forward, 2 cm further out`) until it is within 2 cm; then
 slide it straight back 20 cm and press Enter. Step back; the robot swings and follows the ball until it stops
 (the club stays down until then). Each shot logs `... m, ... deg from straight
 ahead`. Fetch the ball for the next one; type `s` at a prompt to stop early. At
-the end the fit is logged (`distance = k * speed^p (up to ... m ...)`; R1 on
-carpet gave p ≈ 1,
-deceleration, direction ± scatter) and `config/swing_calibration.yaml` is
+the end the fit is logged: `distance = k * speed^p (up to ... m ...)` with the
+deceleration and the direction ± scatter (R1 on carpet gave p ≈ 1), then
+`Distance by speed (used instead of the power law): ...`, the median roll at
+each speed, kept non-decreasing (R2's new club flattened above 2 rad/s, which a
+power law can't follow); and `config/swing_calibration.yaml` is
 written. Commit it, and re-run on each new floor surface. Saved shots can be
 refitted later without the robot:
 

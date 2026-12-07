@@ -43,9 +43,12 @@ import numpy as np
 from mini_golf.perception import ball_detector, head
 
 # --- Filter ---
-POS_SIGMA = 0.02            # m, detection noise with the head still
-HEAD_MOTION_SIGMA = 0.05    # m of extra noise per rad/s of head speed per m of range
-                            # (a guess from R1's tracks; check against Track.head in R2)
+POS_SIGMA = 0.02            # m, detection noise with the head still. R2's tracks were
+                            # quieter (~0.4-0.8 cm round a running median), but a smaller
+                            # value tightens the gate enough to drop the points just after
+                            # a bounce off the pin (P5 then misses the bounce): kept at 2 cm
+HEAD_MOTION_SIGMA = 0.031   # m of extra noise per rad/s of head speed per m of range
+                            # (R2, analyze_tracks.py on the calibration: correlation 0.67)
 MAX_IMAGE_AGE = 0.5         # s, an image older than this is timed as now (clock trouble)
 ACCEL_SIGMA = 3.0           # m/s^2, how hard the velocity may change between frames (bounces)
 GATE = 13.8                 # Mahalanobis^2 gate (chi-square, 2 dof, 99.9%): jumps beyond are rejected

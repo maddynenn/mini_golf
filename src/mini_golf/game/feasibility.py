@@ -33,8 +33,10 @@ from mini_golf.robot_specs import ARM_END_OUT_AT_NO_EXTENSION, ROBOT_RADIUS
 BALL_RADIUS = 0.021335
 FOOTPRINT_MARGIN = 0.05     # m beyond the robot's radius
 CLUB_MARGIN = 0.03          # m: obstacles this close to the club's sweep count as in it
-CLUB_TOE = 0.05             # m the putter head reaches past the ball's centre, away from the
-                            # wrist (half its length; not measured: check in R2)
+PUTTER_HEAD_LENGTH = 0.27   # m, along the face (measured after R2, the new club)
+CLUB_TOE = PUTTER_HEAD_LENGTH / 2   # m the putter head reaches past the ball's centre, away
+                            # from the wrist (and as far towards it), assuming the shaft
+                            # meets the head at its middle
 ARC_INNER = 0.10            # m from the wrist: closer is the arm itself (over the base)
 ARC_STEP = math.radians(5)  # rad between the sampled club angles
 N_DIRECTIONS = 36

@@ -87,7 +87,10 @@ def test_save_load_and_defaults(tmp_path):
     m = sm.fit(simulated_shots(n_per_speed=2))
     sm.save(m, path=str(f), note='test')
     loaded = sm.load(str(f))
-    assert loaded.as_dict() == pytest.approx(m.as_dict(), rel=1e-3)
+    a, b = loaded.as_dict(), m.as_dict()
+    ta, tb = a.pop('table'), b.pop('table')
+    assert a == pytest.approx(b, rel=1e-3)
+    assert flat(ta) == pytest.approx(flat(tb), abs=1e-3)
     default = sm.load(str(tmp_path / 'missing.yaml'))
     assert not default.calibrated and default.k == sm.DEFAULTS['k']
 
@@ -179,3 +182,57 @@ def test_read_shots_can_skip_shots(tmp_path):
     assert len(sm.read_shots(path)) == 4
     kept = sm.read_shots(path, skip={2, 4})
     assert [sh.speed for sh, _, _ in kept] == [1.0, 2.0]
+
+
+# --- the distance table (after R2: the distance flattens above ~2 rad/s) ---
+
+def flat(table):
+    return [v for pair in (table or []) for v in pair]
+
+
+R2_LIKE = [(0.6, 0.47), (0.8, 0.52), (1.0, 0.90), (1.5, 1.45), (2.0, 1.81), (2.5, 1.76)]
+
+
+def r2_shots():
+    return [sm.Shot(s, (0.0, 0.0), 0.0, (d * (1 + e), 0.0), []) for s, d in R2_LIKE for e in (-0.02, 0.0, 0.02)]
+
+
+def test_table_follows_a_plateau_and_stays_non_decreasing():
+    m = sm.fit(r2_shots())
+    assert m.table is not None and len(m.table) == 6
+    ds = [d for _, d in m.table]
+    assert all(b >= a for a, b in zip(ds, ds[1:]))
+    assert m.distance(1.5) == pytest.approx(1.45, abs=0.02)
+    # 2.0 and 2.5 pooled: the same distance
+    assert m.distance(2.0) == pytest.approx(m.distance(2.5)) == pytest.approx(1.785, abs=0.02)
+    assert m.max_distance == pytest.approx(1.785, abs=0.02)
+    assert m.distance_sd < 0.05                    # the power law can't do this well
+    k, p = sm.fit_distance([s for s, _ in R2_LIKE], [d for _, d in R2_LIKE])
+    assert max(abs(k * s ** p / d - 1) for s, d in R2_LIKE) > 0.1
+
+
+def test_table_speed_for_distance_is_the_slowest_that_reaches_it():
+    m = sm.fit(r2_shots())
+    assert m.speed_for_distance(1.785) == pytest.approx(2.0)       # not 2.5 (the flat part)
+    assert m.speed_for_distance(5.0) == pytest.approx(2.0)          # as far as it goes
+    assert m.speed_for_distance(1.2) == pytest.approx(1.0 + 0.5 * (1.2 - 0.9) / 0.55, abs=0.01)
+    assert m.speed_for_distance(0.1) == m.min_speed
+    assert m.distance(m.speed_for_distance(1.2)) == pytest.approx(1.2, abs=0.01)
+
+
+def test_table_round_trips_and_old_files_have_none(tmp_path):
+    m = sm.fit(r2_shots())
+    f = tmp_path / 'cal.yaml'
+    sm.save(m, path=str(f))
+    back = sm.load(str(f))
+    assert flat(back.table) == pytest.approx(flat(m.table), abs=1e-3)
+    assert back.distance(1.7) == pytest.approx(m.distance(1.7), abs=1e-3)
+    old = tmp_path / 'old.yaml'
+    old.write_text('k: 0.5\npower: 2\ndecel: 0.4\ndirection_bias: 0\ndirection_sd: 0.05\n'
+                   'distance_sd: 0.1\nmin_speed: 1\nmax_speed: 2\nshots: 3\n')
+    assert sm.load(str(old)).table is None and sm.load(str(old)).distance(2.0) == pytest.approx(2.0)
+
+
+def test_one_speed_has_no_table():
+    shots = [sm.Shot(2.0, (0.0, 0.0), 0.0, (d, 0.0), []) for d in (1.8, 1.9)]
+    assert sm.fit(shots).table is None

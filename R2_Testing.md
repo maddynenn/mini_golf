@@ -1,5 +1,9 @@
 # R2: second robot session
 
+**Ran on 2026-12-05.** Steps 3.1–3.6 passed; 3.7 (the approach) failed and has
+been fixed offline; 3.7–3.10 move to R3. The results are in `PLAN.md` section 8
+("R2 results"). This file is kept as the record of what R2 was.
+
 How to test everything built since R1, first without the robot, then on it in
 robot session R2. R2 also **re-measures everything that depends on the club**,
 because the club has been replaced by a stiffer one since R1, and picks up the

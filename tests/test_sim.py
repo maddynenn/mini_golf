@@ -97,7 +97,11 @@ def sim_run(*args, timeout=240):
      'Hit check: 2 right, 0 wrong'),
 ])
 def test_scripts_run_against_the_sim(args, expect):
-    code, out = sim_run('--speed', '5', *args)
+    # The hit check needs the ball's bounce off the pin on camera: at 5x time the
+    # number of frames that catch it depends on the computer's load (then it is,
+    # rightly, unsure). 3x keeps it steady.
+    speed = '3' if 'run_hit_check.py' in args else '5'
+    code, out = sim_run('--speed', speed, *args)
     assert code == 0, out[-2000:]
     assert expect in out, out[-2000:]
 

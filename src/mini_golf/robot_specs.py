@@ -32,5 +32,8 @@ GRASP_X = -0.015                      # m, gripper line, forward of base_link (a
 # The putter held in the gripper (measured by hand).
 CLUB_REACH = 24 * INCH         # m, club head out from the end of the arm (not counting the
                                # gripper), arm extended for the swing, wrist straight out
-CLUB_DROP = 16 * INCH          # m, gripper tip down to the bottom of the club head
+CLUB_DROP = 0.37               # m, gripper tip straight down to the bottom of the club head:
+                               # the new club (R2), from the swing's tip height (0.385 m) and
+                               # the ~1.5 cm gap measured under the head. (The club is ~44 cm
+                               # long but angled out; the old one dropped 16 in = 0.406 m.)
 CLUB_CLEARANCE = 1 * INCH      # m, gap left between the club head and the floor in the swing
