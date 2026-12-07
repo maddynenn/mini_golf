@@ -75,12 +75,13 @@ measured from the tape cross (x forward, y left).
 
 ```bash
 python3 ~/mini_golf/scripts/run_swing.py --stop-before-downswing     # T3: the club lowers and waits
-python3 ~/mini_golf/scripts/run_detection.py --frame base_link --n 5  # T4, while T3 waits
+python3 ~/mini_golf/scripts/run_detection.py --frame base_link --n 5  # T4, while T3 waits    
 ```
 - Open `output/debug/debug_body.png`: the red tint must cover the arm, the
   wrist (with its white marker) and the club, and not the floor beside them.
   If the club isn't in the picture, run `run_look_at.py 0.2 -0.7` in T4 and
-  then `run_detection.py` again.
+  then `run_detection.py --frame base_link --n 5 --keep-head` (so the head
+  stays where `run_look_at.py` pointed it).
 - No `find_ball -> (...)` on the robot (with no ball out).
 - Press Enter in T3: the club rises and tucks.
 
