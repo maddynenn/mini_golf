@@ -111,8 +111,9 @@ BODY_TF_TIMEOUT = 0.05     # s per arm-frame lookup; frames TF doesn't have are 
 _bridge = CvBridge()
 
 
-def setup(node):
-    """Subscribe to the head camera and tilt the head down to see the floor."""
+def setup(node, tilt_head=True):
+    """Subscribe to the head camera and tilt the head down to see the floor.
+    tilt_head=False leaves the head where it is (e.g. after run_look_at.py)."""
     node.latest_color = None
     node.latest_depth = None
     node.depth_info = None
@@ -142,9 +143,12 @@ def setup(node):
     time.sleep(1.0)
 
     # Point the head down-and-forward so the ball is in view, then let frames arrive.
-    node.move_to_pose({'joint_head_pan': HEAD_PAN, 'joint_head_tilt': HEAD_TILT}, blocking=True)
-    time.sleep(2.0)
-    node.get_logger().info('detection: head tilted down, waiting for camera frames')
+    if tilt_head:
+        node.move_to_pose({'joint_head_pan': HEAD_PAN, 'joint_head_tilt': HEAD_TILT}, blocking=True)
+        time.sleep(2.0)
+        node.get_logger().info('detection: head tilted down, waiting for camera frames')
+    else:
+        node.get_logger().info('detection: head left where it is, waiting for camera frames')
     _wait_for_frames(node, timeout=10.0)
 
 
