@@ -11,16 +11,28 @@ for looking back at robot runs and tuning the models from them.
     rec.help('ball stuck', answer='')
     rec.finish(result='hit', strokes=3)
 
-game.json is rewritten after every change (atomically), so a crash keeps
+For debugging a run afterwards from its folder alone (no terminal needed):
+
+    rec.capture_logs(node)              # every log line also goes to log.txt
+    rec.start_trace(node, frame)        # robot pose, odometry and joints -> trace.csv, 5 Hz
+    with rec.guard():                   # an error or Ctrl-C is logged (with the traceback)
+        ...                             # and the result set to 'error' / 'interrupted'
+    rec.save_json('lidar', data)        # any extra data, as <stroke>_<name>.json
+
+log.txt and trace.csv are written line by line and flushed, and game.json is
+rewritten after every change (atomically), so a crash or Ctrl-C keeps
 everything up to then. It holds: kind, start time, the settings in use
 (course, target shape, club and swing calibration), the strokes, events, help
 requests and the result. Named tuples, numpy values and tuples are stored as
 plain JSON. scripts/show_game.py draws and summarises a folder.
 """
+import contextlib
 import json
 import math
 import os
+import threading
 import time
+import traceback
 
 import numpy as np
 
@@ -71,6 +83,8 @@ class GameRecord:
             self.dir = os.path.join(base_dir, f'{stamp}_{kind}_{n}')
         os.makedirs(self.dir)
         self.t0 = time.time()
+        global LAST
+        LAST = self
         self.data = {'kind': kind, 'started': time.strftime('%Y-%m-%d %H:%M:%S'), 'note': note,
                      'settings': current_settings() if settings is None else settings,
                      'strokes': [], 'events': [], 'help': [], 'result': None}
@@ -142,10 +156,157 @@ class GameRecord:
                                   'stroke': self.data['strokes'][-1]['number'] if self.data['strokes'] else None})
         self._save()
 
+    # --- for debugging a run from its folder ---
+
+    def capture_logs(self, node):
+        """From now on every node.get_logger() line also goes to log.txt (time
+        since the start, level, message). Works for all the code the node runs."""
+        real = node.get_logger()
+        path = os.path.join(self.dir, 'log.txt')
+        f = open(path, 'a', buffering=1)
+        t0 = self.t0
+
+        class Tee:
+            def _log(self, level, fn, msg, *a, **k):
+                try:
+                    f.write(f'{time.time() - t0:9.3f} {level:5s} {msg}\n')
+                except Exception:
+                    pass
+                return fn(msg, *a, **k)
+
+            def info(self, msg, *a, **k):
+                return self._log('INFO', real.info, msg, *a, **k)
+
+            def warn(self, msg, *a, **k):
+                return self._log('WARN', real.warn, msg, *a, **k)
+
+            warning = warn
+
+            def error(self, msg, *a, **k):
+                return self._log('ERROR', real.error, msg, *a, **k)
+
+            def debug(self, msg, *a, **k):
+                return self._log('DEBUG', real.debug, msg, *a, **k)
+
+            def __getattr__(self, name):
+                return getattr(real, name)
+        tee = Tee()
+        node.get_logger = lambda: tee
+        self.data.setdefault('files', []).append('log.txt')
+        self._save()
+        return tee
+
+    TRACE_JOINTS = ('joint_lift', 'wrist_extension', 'joint_wrist_yaw', 'joint_head_pan', 'joint_head_tilt')
+
+    def start_trace(self, node, frame, period=0.2):
+        """Sample the robot every period s in a background thread into trace.csv:
+        time, the pose in frame (x, y, yaw), the odometry pose, the driver mode,
+        and the joints in TRACE_JOINTS. stop_trace() (or the guard) ends it."""
+        path = os.path.join(self.dir, 'trace.csv')
+        f = open(path, 'a', buffering=1)
+        f.write('t,x,y,yaw,odom_x,odom_y,odom_yaw,mode,' + ','.join(self.TRACE_JOINTS) + '\n')
+        stop = threading.Event()
+        self._trace_stop = stop
+
+        def pose_in(target):
+            """(x, y, yaw) of base_link in target from TF, quietly (no log lines)."""
+            from rclpy.time import Time
+            from mini_golf.ros_utils import yaw_from_quaternion
+            t = node.tf2_buffer.lookup_transform(target, 'base_link', Time())
+            return (t.transform.translation.x, t.transform.translation.y,
+                    yaw_from_quaternion(t.transform.rotation))
+
+        def fmt(p):
+            return [f'{v:.4f}' for v in p] if p is not None else ['', '', '']
+
+        def loop():
+            while not stop.is_set():
+                row = [f'{time.time() - self.t0:.2f}']
+                try:
+                    odom = tuple(float(v) for v in node.get_robot_floor_pose_xya()[0])
+                except Exception:
+                    odom = None
+                try:
+                    world = odom if frame == 'odom' else pose_in(frame)
+                except Exception:
+                    world = None
+                row += fmt(world) + fmt(odom)
+                row.append(str(getattr(getattr(node, 'mode', None), 'data', '')))
+                js = getattr(node, 'joint_state', None)
+                names = list(getattr(js, 'name', []) or [])
+                pos = list(getattr(js, 'position', []) or [])
+                for j in self.TRACE_JOINTS:
+                    i = names.index(j) if j in names else -1
+                    row.append(f'{pos[i]:.4f}' if 0 <= i < len(pos) else '')
+                try:
+                    f.write(','.join(row) + '\n')
+                except Exception:
+                    return
+                stop.wait(period)
+        threading.Thread(target=loop, daemon=True).start()
+        self.data.setdefault('files', []).append('trace.csv')
+        self._save()
+
+    def stop_trace(self):
+        stop = getattr(self, '_trace_stop', None)
+        if stop is not None:
+            stop.set()
+
+    @contextlib.contextmanager
+    def guard(self):
+        """Run a block; an exception or Ctrl-C is recorded (event 'exception' with
+        the traceback; the result 'error' or 'interrupted' if none was set yet),
+        then raised again. The trace is stopped at the end either way."""
+        try:
+            yield self
+        except BaseException as e:
+            kind = 'interrupted' if isinstance(e, KeyboardInterrupt) else 'error'
+            self.event('exception', kind=kind, error=repr(e), traceback=traceback.format_exc())
+            if self.data.get('result') is None:
+                self.finish(result=kind, error=repr(e))
+            raise
+        finally:
+            self.stop_trace()
+
+    def save_json(self, name, data):
+        """Extra data as <stroke>_<name>.json next to game.json (noted in the stroke)."""
+        s = self._current()
+        filename = f'{s["number"]:02d}_{name}.json'
+        with open(os.path.join(self.dir, filename), 'w') as f:
+            json.dump(jsonable(data), f, indent=1)
+        s.setdefault('files', []).append(filename)
+        self._save()
+        return filename
+
     def finish(self, **result):
         result.setdefault('duration', self._now())
         self.data['result'] = result
         self._save()
+
+
+LAST = None        # the GameRecord made most recently (for guard_last)
+
+
+@contextlib.contextmanager
+def guard_last():
+    """Around a script's run_node(): if it ends with an error or Ctrl-C, record
+    it in the last GameRecord made (as GameRecord.guard does), then raise it."""
+    try:
+        yield
+    except BaseException as e:
+        rec = LAST
+        if rec is not None:
+            kind = 'interrupted' if isinstance(e, KeyboardInterrupt) else 'error'
+            try:
+                rec.event('exception', kind=kind, error=repr(e), traceback=traceback.format_exc())
+                if rec.data.get('result') is None:
+                    rec.finish(result=kind, error=repr(e))
+            except Exception:
+                pass
+        raise
+    finally:
+        if LAST is not None:
+            LAST.stop_trace()
 
 
 def load(folder):

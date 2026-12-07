@@ -43,10 +43,16 @@ What happens:
    check plugged in (it calls the swing off if it fails). For the simulator and
    R3; R2 only lines up.
 Positions are in course.world_frame() (map, or odom in the test room). The run
-is logged in output/games/<time>_approach/.
+is logged in output/games/<time>_approach/, with everything needed to work out
+afterwards what happened: every log line (log.txt), the robot's pose and joints
+at 5 Hz (trace.csv), every look and move with what the camera saw (pictures with
+every ball-like thing marked), the obstacle map and the stance (stance.png), the
+pre-swing check's lidar scan, and any error or Ctrl-C. Copy output/ off the
+robot (tar) after the session.
 """
 import argparse
 import math
+import sys
 
 import _paths  # noqa: F401  (makes mini_golf importable)
 
@@ -70,11 +76,12 @@ def locate_pin(node, target, frame):
     head.look_at(node, (target[0], target[1], 0.15), frame)
     est = target_detector.measure_target(node, target, course.TARGET_SHAPE, frame, n=3)
     node.get_logger().info(f'Pin at ({est.x:.2f}, {est.y:.2f}) in {frame} (from {est.source})')
-    return (est.x, est.y)
+    return (est.x, est.y), est
 
 
 def find_ball(node, frame, hint, exclude):
-    """(ball (x, y) or None, why not). hint: --ball or None."""
+    """(ball (x, y) or None, why not, the candidates seen [(x, y, count)]).
+    hint: --ball or None."""
     log = node.get_logger()
     if hint is not None:
         head.look_at(node, (hint[0], hint[1], ball_detector.BALL_RADIUS), frame)
@@ -83,25 +90,25 @@ def find_ball(node, frame, hint, exclude):
         if not near:
             seen = ', '.join(f'({c[0]:.2f}, {c[1]:.2f})' for c in cands) or 'nothing'
             return None, (f'no ball within {VERIFY_RADIUS * 100:.0f} cm of --ball ({hint[0]:.2f}, '
-                          f'{hint[1]:.2f}); seen: {seen}')
+                          f'{hint[1]:.2f}); seen: {seen}'), cands
         c = min(near, key=lambda c: math.hypot(c[0] - hint[0], c[1] - hint[1]))
         log.info(f'Ball checked: at ({c[0]:.2f}, {c[1]:.2f}), {math.hypot(c[0] - hint[0], c[1] - hint[1]) * 100:.0f} '
                  'cm from --ball')
-        return (c[0], c[1]), ''
+        return (c[0], c[1]), '', cands
     cands = ball_detector.ball_candidates(node, frame, n=5, exclude=exclude)
     if not cands:
         log.info('Ball not in view: searching')
         ball_detector.FLOOR_FRAME = frame
         if ball_search.scan_for_ball(node, exclude=exclude) is None:
-            return None, 'ball not found'
+            return None, 'ball not found', []
         cands = ball_detector.ball_candidates(node, frame, n=5, exclude=exclude)
         if not cands:
-            return None, 'ball not confirmed after the search'
+            return None, 'ball not confirmed after the search', []
     if len(cands) > 1:
         listed = ', '.join(f'({c[0]:.2f}, {c[1]:.2f})' for c in cands)
         return None, (f'{len(cands)} ball-like things in view: {listed}. Take away the ones that '
-                      'aren\'t the ball, or say which it is with --ball X Y')
-    return (cands[0][0], cands[0][1]), ''
+                      'aren\'t the ball, or say which it is with --ball X Y'), cands
+    return (cands[0][0], cands[0][1]), '', cands
 
 
 def show(node, result):
@@ -116,38 +123,82 @@ def show(node, result):
 
 
 def run(node, given_ball, given_target, do_show, do_check, driver, blind, swing_speed=None,
-        stance_check=True, use_pin=True):
+        stance_check=True, use_pin=True, argv=None):
+    """Everything is logged in output/games/<time>_approach/ (copy that folder off
+    the robot to work on a failure): game.json (every step, each look's data),
+    log.txt (every log line), trace.csv (the robot's pose, odometry and joints at
+    5 Hz for the whole run), pictures of what the camera saw (the start, each
+    look, with every ball-like thing marked), the obstacle map, the lidar scan
+    of the pre-swing check, and any error or Ctrl-C with its traceback."""
+    rec = GameRecord('approach', note=' '.join(argv or []))
+    rec.capture_logs(node)
     log = node.get_logger()
+    with rec.guard():
+        return _run(node, rec, log, given_ball, given_target, do_show, do_check, driver, blind,
+                    swing_speed, stance_check, use_pin)
+
+
+def _picture(node, rec, name, frame, ball=None, candidates=(), expected=None, pin=None):
+    """Save what the camera sees now, with the ball, the other candidates, where
+    the ball was expected and the pin marked."""
+    marks = [('candidate', c[:2], f'{c[0]:.2f},{c[1]:.2f}') for c in candidates
+             if ball is None or math.hypot(c[0] - ball[0], c[1] - ball[1]) > 0.03]
+    if expected is not None:
+        marks.append(('expected', expected, 'expected'))
+    if ball is not None:
+        marks.append(('ball', ball, 'ball'))
+    if pin is not None:
+        marks.append(('pin', pin, 'pin'))
+    try:
+        img = ball_detector.annotated_picture(node, marks, frame)
+        if img is not None:
+            rec.image(name, img)
+    except Exception as e:                       # a picture must never stop the run
+        node.get_logger().warn(f'log: no picture {name} ({e})')
+
+
+def _run(node, rec, log, given_ball, given_target, do_show, do_check, driver, blind, swing_speed,
+         stance_check, use_pin):
     ball_detector.setup(node)
     goal.setup(node)
     if driver is not None:
         course.TEST_ROOM_DRIVER = driver
     frame = course.world_frame()
+    rec.start_trace(node, frame)
     if given_target is not None:
         target = given_target
     else:
         target = course.target_position(None if course.USE_MAP else goal.world_pose(node, frame))
-    exclude = []
+    start_pose = goal.world_pose(node, frame)
+    rec.stroke(given_ball=given_ball, target=target, frame=frame, start_pose=start_pose,
+               driver='nav2' if course.uses_nav2() else 'odom_drive', show=do_show, check=do_check,
+               swing_speed=swing_speed, stance_check=stance_check, use_pin=use_pin)
+    exclude, pin = [], None
     if use_pin:
-        pin = locate_pin(node, target, frame)
+        pin, est = locate_pin(node, target, frame)
         exclude = [ball_detector.pin_exclusion(pin[0], pin[1], course.TARGET_SHAPE)]
-    ball, why = find_ball(node, frame, given_ball, exclude)
+        rec.update(pin=pin, pin_estimate=est)
+        _picture(node, rec, 'pin', frame, pin=pin)
+    ball, why, cands = find_ball(node, frame, given_ball, exclude)
+    rec.update(ball=ball, start_candidates=cands, find_ball_problem=why or None)
+    _picture(node, rec, 'start', frame, ball=ball, candidates=cands, expected=given_ball, pin=pin)
     if ball is None:
         log.error(f'Not driving: {why}')
+        rec.finish(result='ball not found', reason=why)
         return False
     pose = shot.shot_pose(ball, target)
     log.info(f'Ball ({ball[0]:.2f}, {ball[1]:.2f}), target ({target[0]:.2f}, {target[1]:.2f}) in {frame}; '
              f'shot pose ({pose[0]:.2f}, {pose[1]:.2f}, {math.degrees(pose[2]):.1f} deg), '
              f'driving with {"Nav2" if course.uses_nav2() else "odometry"}')
-    rec = GameRecord('approach')
-    rec.stroke(ball=ball, given_ball=given_ball, target=target, shot_pose=pose,
-               staging=shot.staging_pose(pose), driver='nav2' if course.uses_nav2() else 'odom_drive')
+    rec.update(shot_pose=pose, staging=shot.staging_pose(pose), pre_impact=shot.pre_impact_pose(pose))
 
     grid = None
     if stance_check:
         grid = ball_search.obstacle_grid(node, frame)
+        rec.grid(grid)
         st = feasibility.stance(grid, ball, math.atan2(target[1] - ball[1], target[0] - ball[0]))
         rec.update(stance_ok=st.ok, stance_problems=st.problems)
+        _stance_picture(rec, grid, start_pose, ball, pose, target)
         if not st.ok:
             for p in st.problems:
                 log.error(f'Stance: {p}')
@@ -156,14 +207,22 @@ def run(node, given_ball, given_target, do_show, do_check, driver, blind, swing_
             rec.finish(result='bad stance', problems=st.problems)
             return False
         log.info('Stance: ok (room for the base, nothing in the swing arc)')
+    rec.event('staging start', pose=goal.world_pose(node, frame))
     ok, why = shot.drive_to_staging(node, ball, pose, grid)
-    rec.event('staging', ok=ok, reason=why, pose=goal.world_pose(node, frame))
+    rec.event('staging', ok=ok, reason=why, pose=goal.world_pose(node, frame),
+              odom=tuple(node.get_robot_floor_pose_xya()[0]))
     if not ok:
         log.error(f'Staging failed: {why}')
         rec.finish(result='staging failed', reason=why)
         return False
 
-    r = approach.align(node, pose[2], frame, ball, blind=blind, exclude=exclude)
+    def on_look(step, base_excl):
+        rec.event('look', **step)
+        pin_base = (base_excl[0].x, base_excl[0].y) if base_excl else None
+        _picture(node, rec, f'look{step["look"]:02d}', 'base_link', ball=step['ball'],
+                 candidates=step.get('candidates', ()), expected=step['expected'], pin=pin_base)
+
+    r = approach.align(node, pose[2], frame, ball, blind=blind, exclude=exclude, on_look=on_look)
     rec.update(align=r._asdict(), robot=goal.world_pose(node, frame))
     if not r.ok:
         log.error(f'NOT lined up: {r.reason}')
@@ -177,12 +236,17 @@ def run(node, given_ball, given_target, do_show, do_check, driver, blind, swing_
              f'extension {r.extension:.3f} m, {blind_txt}')
     problems = None
     if do_check:
-        problems = preswing.check(r, club.CLUB, *_scan(node), swing.BACKSWING_YAW, swing.IMPACT_YAW)
+        (pts,) = _scan(node)
+        rec.save_json('preswing_lidar', {'points_base_link': pts})
+        problems = preswing.check(r, club.CLUB, pts, swing.BACKSWING_YAW, swing.IMPACT_YAW)
         for p in problems:
             log.warn(f'pre-swing check: {p}')
         log.info('pre-swing check: ' + ('ok' if not problems else f'{len(problems)} problem(s)'))
+        rec.update(preswing_problems=problems)
     if do_show:
         show(node, r)
+        rec.event('show done', joints=dict(zip(node.joint_state.name, node.joint_state.position))
+                  if getattr(node, 'joint_state', None) is not None else None)
     elif swing_speed is not None:
         result = swing.swing(node, check=preswing.make_check(node, r), speed=swing_speed,
                              measure=True, extension=r.extension)
@@ -194,6 +258,26 @@ def run(node, given_ball, given_target, do_show, do_check, driver, blind, swing_
         arm.tuck(node)
     rec.finish(result='lined up', problems=problems)
     return True
+
+
+def _stance_picture(rec, grid, robot, ball, pose, target):
+    """The obstacle map round the shot: the robot now (blue), the ball (green),
+    the shot, pre-impact and staging poses (orange), the target (red)."""
+    try:
+        import cv2
+        from mini_golf.world import obstacles
+
+        def extra(img, to_px):
+            for p in (pose, shot.pre_impact_pose(pose), shot.staging_pose(pose)):
+                c = to_px(p[0], p[1])
+                cv2.circle(img, c, int(0.27 / grid.resolution * 4), (0, 140, 255), 1)
+                cv2.line(img, c, to_px(p[0] + 0.3 * math.cos(p[2]), p[1] + 0.3 * math.sin(p[2])),
+                         (0, 140, 255), 1)
+            cv2.drawMarker(img, to_px(*target), (0, 0, 220), cv2.MARKER_STAR, 12, 2)
+        crop = grid.crop(((ball[0] + target[0]) / 2, (ball[1] + target[1]) / 2), 6.0)
+        rec.image('stance', obstacles.draw(crop, robot, [ball], extra=extra))
+    except Exception as e:
+        rec.event('no stance picture', error=repr(e))
 
 
 def _scan(node):
@@ -220,4 +304,4 @@ if __name__ == '__main__':
     a = p.parse_args()
     run_node('approach_test', run, tuple(a.ball) if a.ball else None,
              tuple(a.target) if a.target else None, a.show, a.check, a.driver, not a.no_blind, a.swing,
-             not a.no_stance_check, not a.no_pin)
+             not a.no_stance_check, not a.no_pin, sys.argv[1:])

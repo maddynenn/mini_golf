@@ -164,6 +164,24 @@ def _measure(node, hint_base, radius, exclude=()):
     return None if m is None else (m.x, m.y)
 
 
+def _candidates(node, exclude):
+    """Every ball-like thing in the latest frame, (x, y) in base_link (for logs)."""
+    from mini_golf.perception import ball_detector
+    try:
+        return [(d.x, d.y) for d in ball_detector.detect_balls(node, 'base_link', exclude=exclude, quiet=True)]
+    except Exception:
+        return []
+
+
+def _head(node):
+    """(pan, tilt) from /joint_states, or None (for logs)."""
+    js = getattr(node, 'joint_state', None)
+    if js is None:
+        return None
+    j = dict(zip(js.name, js.position))
+    return (j.get('joint_head_pan'), j.get('joint_head_tilt'))
+
+
 def _exclusions_in_base(node, exclude, frame):
     """The exclusions (in frame) moved into base_link, for looks in base_link."""
     if not exclude:
@@ -181,12 +199,15 @@ def _exclusions_in_base(node, exclude, frame):
 
 
 def align(node, shot_yaw, frame, ball_hint, club_model=None, ahead=PRE_IMPACT_AHEAD, blind=True,
-          exclude=()):
+          exclude=(), on_look=None):
     """Line up for a shot from about the staging pose. shot_yaw: the robot's
     heading for the shot (rad, in frame: shot.shot_pose's yaw); ball_hint: the
     ball's (x, y) in frame (measured before the drive); exclude: Exclusions in
     frame (the pin: ball_detector.pin_exclusion). With blind, finish with the
-    blind move forward. Needs ball_detector.setup(node). Returns an AlignResult."""
+    blind move forward. on_look(step, exclusions): called after every look (and
+    its correction), for logs: step holds the look's data, including every
+    ball-like candidate in view ('candidates', base_link); exclusions are the
+    pin's, in base_link. Needs ball_detector.setup(node). Returns an AlignResult."""
     from mini_golf.manipulation import arm, club
     from mini_golf.navigation import goal
     log = node.get_logger()
@@ -219,9 +240,12 @@ def align(node, shot_yaw, frame, ball_hint, club_model=None, ahead=PRE_IMPACT_AH
         base_excl = _exclusions_in_base(node, exclude, frame)
         ball = _measure(node, hint, radius, base_excl)
         pose = _odom(node)
-        step = {'look': i, 'odom': pose, 'expected': hint, 'ball': ball}
+        step = {'look': i, 'time': time.time(), 'odom': pose, 'expected': hint, 'radius': radius,
+                'ball': ball, 'candidates': _candidates(node, base_excl), 'head': _head(node)}
         if ball is None:
             steps.append(step)
+            if on_look is not None:
+                on_look(step, base_excl)
             why = (f'no ball within {radius * 100:.0f} cm of where it should be '
                    f'({hint[0]:.2f}, {hint[1]:.2f} in base_link)')
             log.error(f'approach {i}: {why}')
@@ -248,6 +272,8 @@ def align(node, shot_yaw, frame, ball_hint, club_model=None, ahead=PRE_IMPACT_AH
                 step.update(correction='fail', value=None, reason=corr.reason)
                 log.error(f'approach {i}: {corr.reason}')
         steps.append(step)
+        if on_look is not None:
+            on_look(step, base_excl)
         if corr.kind == 'fail':
             return result(False, corr.reason, ball, extension, yaw_error, iterations=i)
         if corr.kind == 'done':

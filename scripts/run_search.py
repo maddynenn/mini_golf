@@ -28,7 +28,7 @@ import argparse
 
 import _paths  # noqa: F401  (makes mini_golf importable)
 
-from mini_golf.game import course
+from mini_golf.game import course, record
 from mini_golf.game.record import GameRecord
 from mini_golf.navigation import goal
 from mini_golf.perception import ball_detector, ball_search
@@ -48,6 +48,9 @@ def search(node, hint_xy, last, spread, drive, sweep, ask, driver, pin):
     hint = ball_search.Hint(hint_xy, last, spread)
     exclude = [] if pin is None else [ball_detector.pin_exclusion(pin[0], pin[1], course.TARGET_SHAPE)]
     rec = GameRecord('search')
+    rec.capture_logs(node)                       # log.txt, trace.csv: see game/record.py
+    log = node.get_logger()
+    rec.start_trace(node, frame)
     rec.stroke(hint=hint, robot=goal.world_pose(node, frame), frame=frame)
     r = ball_search.find_ball_from_hint(node, hint, frame, exclude, drive=drive, sweep=sweep, ask=ask)
     rec.update(result=r, robot_after=goal.world_pose(node, frame))
@@ -77,5 +80,6 @@ if __name__ == '__main__':
     p.add_argument('--pin', nargs=2, type=float, metavar=('X', 'Y'),
                    help="the pin's position, to ignore its white pixels")
     a = p.parse_args()
-    run_node('search_test', search, tuple(a.hint), tuple(a.last) if a.last else None, a.spread,
+    with record.guard_last():                    # an error or Ctrl-C goes into the log too
+        run_node('search_test', search, tuple(a.hint), tuple(a.last) if a.last else None, a.spread,
              not a.no_drive, not a.no_sweep, not a.no_ask, a.driver, tuple(a.pin) if a.pin else None)

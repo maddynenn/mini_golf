@@ -434,6 +434,42 @@ def upright_picture(node):
     return cv2.rotate(bgr, cv2.ROTATE_90_CLOCKWISE)
 
 
+MARK_COLOURS = {'ball': (0, 200, 0), 'candidate': (0, 0, 255), 'expected': (0, 220, 255),
+                'pin': (255, 120, 0)}
+
+
+def annotated_picture(node, marks, frame, body=True):
+    """The latest colour frame turned upright (BGR) with marks drawn on it, or
+    None. marks: [(kind, (x, y), label)] in frame, kind one of MARK_COLOURS
+    ('ball' = chosen, green circle; 'candidate' = other ball-like things, red;
+    'expected' = where the ball should be, yellow cross; 'pin', blue). The
+    robot-body mask is tinted red when body. For game logs (run_approach.py)."""
+    if node.latest_color is None:
+        return None
+    raw = _bridge.imgmsg_to_cv2(node.latest_color, desired_encoding='bgr8').copy()
+    h = raw.shape[0]
+    if body and node.latest_depth is not None and node.depth_info is not None:
+        dm = node.latest_depth
+        mask = robot_body_mask(node, dm.header.frame_id, dm.header.stamp, node.depth_info,
+                               dm.width / raw.shape[1], dm.height / raw.shape[0], raw.shape[1], h)
+        if mask is not None:
+            raw[mask > 0] = (0.5 * raw[mask > 0] + (0, 0, 127)).astype(np.uint8)
+    up = cv2.rotate(raw, cv2.ROTATE_90_CLOCKWISE)
+    for kind, xy, label in marks:
+        uv = project(node, (xy[0], xy[1], BALL_RADIUS), frame)
+        if uv is None:
+            continue
+        p = (int(round(h - 1 - uv[1])), int(round(uv[0])))        # raw (u, v) -> upright (x, y)
+        c = MARK_COLOURS.get(kind, (255, 255, 255))
+        if kind == 'expected':
+            cv2.drawMarker(up, p, c, cv2.MARKER_CROSS, 14, 2)
+        else:
+            cv2.circle(up, p, 9 if kind == 'ball' else 7, c, 2)
+        if label:
+            cv2.putText(up, label, (p[0] + 8, p[1] - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.35, c, 1)
+    return up
+
+
 def save_debug_images(node):
     """Save what the head camera sees now, and its white mask, to output/debug/."""
     if node.latest_color is None:

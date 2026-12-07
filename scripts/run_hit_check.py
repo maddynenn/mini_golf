@@ -26,7 +26,7 @@ import math
 
 import _paths  # noqa: F401  (makes mini_golf importable)
 
-from mini_golf.game import course, hit
+from mini_golf.game import course, hit, record
 from mini_golf.game.help import prompt
 from mini_golf.game.record import GameRecord
 from mini_golf.navigation import goal
@@ -58,6 +58,9 @@ def hit_check(node, pin, frame, rolls, ask):
     log.info(f'Pin at ({target[0]:.2f}, {target[1]:.2f}) in {frame} (from {est.source})')
     exclude = [target_detector.exclusion(target, shape)]
     rec = GameRecord('hit_check')
+    rec.capture_logs(node)                       # log.txt, trace.csv: see game/record.py
+    log = node.get_logger()
+    rec.start_trace(node, frame)
     rec.event('pin', at=target, source=est.source)
     score = {'right': 0, 'wrong': 0, 'false hit': 0, 'unsure': 0}
     for k in range(rolls):
@@ -101,4 +104,5 @@ if __name__ == '__main__':
     p.add_argument('--rolls', type=int, default=5, help='how many rolls (default 5)')
     p.add_argument('--no-ask', action='store_true', help="on UNSURE don't ask (just log it)")
     a = p.parse_args()
-    run_node('hit_check', hit_check, tuple(a.pin), a.frame, a.rolls, not a.no_ask)
+    with record.guard_last():                    # an error or Ctrl-C goes into the log too
+        run_node('hit_check', hit_check, tuple(a.pin), a.frame, a.rolls, not a.no_ask)

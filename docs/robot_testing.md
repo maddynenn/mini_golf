@@ -538,6 +538,14 @@ It prints each shot (where the ball started and stopped, the speed, the
 result) and saves `game.png` in the folder. Copy `output/games/` off the robot
 after a session: it isn't in git.
 
+`run_approach.py`, `run_hit_check.py` and `run_search.py` also save, in their
+folder: `log.txt` (every log line), `trace.csv` (the robot's pose and joints, 5
+Hz, the whole run), and any error or Ctrl-C with its traceback in `game.json`.
+`run_approach.py` adds pictures of what the camera saw at the start and at every
+look (every ball-like thing marked), the obstacle map with the stance
+(`01_stance.png`), and the pre-swing check's lidar scan. Copying `output/` off
+the robot is enough to work out what happened, without the terminal.
+
 How jumpy the tracks were, and whether it follows the head's motion (the head's
 angles and speeds are logged with every tracked point):
 

@@ -72,3 +72,76 @@ def test_show_game_summary_and_picture(tmp_path):
     out = os.path.join(rec.dir, 'game.png')
     show.draw(rec.dir, game, out)
     assert os.path.getsize(out) > 1000
+
+
+# --- debugging a run from its folder (log.txt, trace.csv, errors) ---
+
+class _Logger:
+    def __init__(self):
+        self.lines = []
+
+    def info(self, m):
+        self.lines.append(('info', m))
+
+    def warn(self, m):
+        self.lines.append(('warn', m))
+
+    def error(self, m):
+        self.lines.append(('error', m))
+
+    def debug(self, m):
+        pass
+
+
+def _node():
+    from types import SimpleNamespace
+    real = _Logger()
+    js = SimpleNamespace(name=['joint_lift', 'wrist_extension'], position=[1.05, 0.2])
+    return SimpleNamespace(get_logger=lambda: real, joint_state=js, mode=SimpleNamespace(data='position'),
+                           get_robot_floor_pose_xya=lambda: ([1.0, 2.0, 0.5], None)), real
+
+
+def test_capture_logs_tees_to_log_txt(tmp_path):
+    rec = record.GameRecord('approach', base_dir=str(tmp_path), settings={})
+    node, real = _node()
+    rec.capture_logs(node)
+    node.get_logger().info('hello')
+    node.get_logger().warn('careful')
+    assert real.lines == [('info', 'hello'), ('warn', 'careful')]          # still reaches the terminal
+    text = open(os.path.join(rec.dir, 'log.txt')).read()
+    assert 'INFO  hello' in text and 'WARN  careful' in text
+
+
+def test_trace_writes_poses_and_joints(tmp_path):
+    import time
+    rec = record.GameRecord('approach', base_dir=str(tmp_path), settings={})
+    node, _ = _node()
+    rec.start_trace(node, 'odom', period=0.02)
+    time.sleep(0.15)
+    rec.stop_trace()
+    rows = open(os.path.join(rec.dir, 'trace.csv')).read().strip().splitlines()
+    assert rows[0].startswith('t,x,y,yaw,odom_x') and len(rows) >= 3
+    last = rows[-1].split(',')
+    assert last[1:4] == ['1.0000', '2.0000', '0.5000'] and last[7] == 'position' and last[8] == '1.0500'
+
+
+def test_guard_records_ctrl_c_and_errors(tmp_path):
+    rec = record.GameRecord('approach', base_dir=str(tmp_path), settings={})
+    with pytest.raises(KeyboardInterrupt):
+        with rec.guard():
+            raise KeyboardInterrupt
+    g = record.load(rec.dir)
+    assert g['result']['result'] == 'interrupted'
+    assert g['events'][-1]['what'] == 'exception' and 'KeyboardInterrupt' in g['events'][-1]['traceback']
+    rec2 = record.GameRecord('search', base_dir=str(tmp_path), settings={})
+    with pytest.raises(ValueError):
+        with record.guard_last():
+            raise ValueError('boom')
+    assert record.load(rec2.dir)['result']['result'] == 'error'
+
+
+def test_save_json(tmp_path):
+    rec = record.GameRecord('approach', base_dir=str(tmp_path), settings={})
+    rec.stroke()
+    name = rec.save_json('lidar', {'points': [(1.0, 2.0)]})
+    assert json.load(open(os.path.join(rec.dir, name))) == {'points': [[1.0, 2.0]]}

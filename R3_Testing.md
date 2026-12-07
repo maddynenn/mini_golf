@@ -18,9 +18,13 @@ What R3 is for, most important first:
    at where the ball goes with the new club's bias (12.2°).
 5. **The search** (`run_search.py`), if there is time.
 
-If something fails, note the command and the last ~20 log lines and **move
-on**: there's no time to debug on the robot. Steps 2, 3 and 5 don't depend on
-step 1.
+If something fails, **move on**: there's no time to debug on the robot. Steps
+2, 3 and 5 don't depend on step 1. **You don't need to copy the terminal:**
+`run_approach.py`, `run_hit_check.py` and `run_search.py` save everything needed
+to work out afterwards what happened in their folder in `output/games/` (see
+"What gets saved" below); the tarball in step 6 is all that's needed. Notes on
+what you *saw* (the robot touched the ball, drove somewhere odd, the tape
+numbers) still help: write them in section 4.
 
 ---
 
@@ -170,6 +174,19 @@ tar czf ~/r3_output_$(date +%Y%m%d).tgz -C ~/mini_golf output
 ```
 Then stow and shut down. Commit the tarball on a branch `r3-results`, as for R2.
 
+**What gets saved** (each run's folder `output/games/<date>_<time>_<kind>/`, all
+written as it goes, so a Ctrl-C or a crash keeps everything up to then):
+
+| File | What |
+|---|---|
+| `game.json` | the arguments, every step's data and events, the result; a Ctrl-C or error as an `exception` event with the traceback |
+| `log.txt` | every log line the terminal showed, with the time since the start |
+| `trace.csv` | the robot's pose (odom), the driver's mode and the lift, arm, wrist and head joints, 5 times a second for the whole run |
+| `01_pin.png`, `01_start.png` | (approach) what the camera saw when finding the pin and the ball: the chosen ball (green), other ball-like things (red, with their positions), `--ball` (yellow), the pin (blue), the robot's masked body (red tint) |
+| `01_lookNN.png` | (approach) the same for every look of the precise approach; each look's numbers (every candidate, the chosen ball, the expected position, the head, the correction) are `look` events in `game.json` |
+| `01_stance.png`, `obstacles.npz` | (approach) the obstacle map with the robot, the ball, the shot, pre-impact and staging poses and the target |
+| `01_preswing_lidar.json` | (approach `--check`) the lidar scan the pre-swing check used |
+
 ---
 
 ## 3. If something goes wrong
@@ -182,8 +199,9 @@ Then stow and shut down. Commit the tarball on a branch `r3-results`, as for R2.
 - **No ball found at the start:** the ball must be in the camera's view from
   the cross, roughly ahead-right; or give `--ball` (it only needs to be within
   40 cm).
-- Every run is logged in `output/games/` with every look and move
-  (`show_game.py` / `game.json`), so a failure can be pieced together later.
+- Every run is logged in `output/games/` with every look and move, the log,
+  the trace and the pictures (see "What gets saved"), so a failure can be pieced
+  together later from the tarball.
 
 ---
 

@@ -2061,3 +2061,11 @@ Note strokes per game and every help request, with its cause.
 - 2026-12-07: R3 will be one hour, R4 four: `R3_Testing.md` (the fixed
   approach, the robot-body mask, the hit check, one real shot, the search, in
   that order); G3 and G4 move to before R4.
+- 2026-12-07: Run logging for R3 (branch `gp-run-logging`): `GameRecord`
+  gains `capture_logs` (log.txt), `start_trace` (trace.csv: pose, odometry,
+  mode, joints at 5 Hz), `guard` / `guard_last` (an error or Ctrl-C recorded
+  with its traceback) and `save_json`; `run_approach.py` also saves pictures
+  of what the camera saw at the start and at every look (candidates, the
+  chosen ball, the expected position, the pin, the masked body), each look's
+  numbers, the stance map and the pre-swing lidar scan; `run_hit_check.py` and
+  `run_search.py` save the log and trace. So R3 needs only the output tarball.
