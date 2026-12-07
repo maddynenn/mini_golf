@@ -116,9 +116,12 @@ def remeasure_ball(node, frame, ball, exclude):
     not). After the drive to staging the ball is ~1 m away, so this is more
     accurate than the first look (R3: ~12 cm apart); the shot is aimed from it.
     The club is tucked first: a stowed arm (safe to drive with) hangs across the
-    camera's view of the ball."""
+    camera's view of the ball. The drive leaves the driver in navigation mode,
+    where head moves are ignored, so it switches back first (without that the
+    head stays where it was and can miss the ball: the sim's first game)."""
     from mini_golf.manipulation import arm
     from mini_golf.perception import ball_detector, head
+    node.switch_to_position_mode()
     if not arm.is_tucked(node):
         arm.tuck(node)
     head.look_at(node, (ball[0], ball[1], ball_detector.BALL_RADIUS), frame)

@@ -4,7 +4,7 @@
     for 2 s -> close it -> tuck (arm.tuck: raise the arm to the top, gripper to
     the front, then another ~85 deg inward so the club is inside)
 
-game/play.py calls run(node). Test it on its own with scripts/run_startup.py
+game/play.py calls run(node) with --startup. Test it on its own with scripts/run_startup.py
 (only the driver needs to be running).
 
 hand_over_club(node) is for giving the robot the club (scripts/give_club.py):

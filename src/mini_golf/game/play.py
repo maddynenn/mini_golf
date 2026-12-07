@@ -1,64 +1,166 @@
-"""The full shot: find the ball, line up beside it facing the target, swing.
+"""A whole hole (G5): strokes until the ball touches the pin.
 
-    play_hole(node)     node is a running HelloNode; returns True if it swung
+    g = play_game(node, rec)          node is a running HelloNode; rec a GameRecord
+    g.result                          'hit', 'stopped' (gave up, see g.reason), 'max strokes'
+    g.strokes, g.help, g.reason
 
-scripts/play.py runs this on the robot. config/course.yaml use_map picks the
-mode: true = map frame, localization check, Nav2; false (test mode) = odom
-frame, target measured from the start pose, driven on wheel odometry.
+scripts/play.py runs it. Each stroke is game/stroke.play_stroke (G4): find the
+ball (from the last stroke's hint after the first), find the pin, choose the
+shot (G3), drive, line up, check, swing, track, judge. Between strokes:
+
+  - hit: the hole is done;
+  - miss / unsure: the next stroke starts from where the ball went (the track's
+    hint; the search drives to a viewing spot or asks if it has to);
+  - stuck: play_stroke has already asked the person to move the ball; the next
+    stroke looks for it in view;
+  - not found: ask the person to put the ball where the robot can see it, then
+    look for it in view;
+  - failed (the drive, the approach or the pre-swing check): try again from
+    where the ball is; after MAX_FAILS in a row ask for help, and stop if it
+    still fails;
+  - on the real course, localization is checked before every stroke (N6); if
+    it fails the person is asked to set the 2D Pose Estimate in RViz.
+
+The decisions (next_step) are pure logic, unit tested. Every stroke is logged
+in rec (output/games/<time>_game/), with everything play_stroke logs.
 """
 import math
 import time
+from collections import namedtuple
 
-from mini_golf.game import course, shot
-from mini_golf.manipulation import startup, swing
-from mini_golf.navigation import goal, localization
-from mini_golf.perception import ball_detector, ball_search
+from mini_golf.game import course
+
+MAX_FAILS = 2               # failed strokes in a row before asking for help...
+GIVE_UP_FAILS = 3           # ...and before giving up
+
+GameResult = namedtuple('GameResult', 'result strokes help reason')
+Step = namedtuple('Step', 'action hint message')
+# action: 'done' (the hole is over), 'next' (play another stroke from hint),
+# 'help' (ask the person with message, then another stroke looking in view),
+# 'stop' (give up, message says why).
 
 
-def play_hole(node):
-    log = node.get_logger()
-    goal.setup(node)
-    frame = course.world_frame()            # every position below is in this frame
-    ball_detector.FLOOR_FRAME = frame
-    if course.USE_MAP:
-        # With a wrong pose the robot drives confidently to the wrong place.
-        # Check first (scripts/check_localization.py).
+def next_step(result, hint, fails, ask):
+    """What to do after a stroke whose StrokeResult.result is result (its hint
+    for the next stroke: hint); fails: failed strokes in a row, this one
+    included; ask: whether a person can be asked."""
+    if result == 'hit':
+        return Step('done', None, 'the ball touched the pin')
+    if result in ('miss', 'unsure'):
+        return Step('next', hint, '')
+    if result == 'stuck':
+        # play_stroke asked the person to move the ball already (if it could)
+        return Step('next', None, '') if ask else Step('stop', None, 'the ball is stuck')
+    if result == 'not found':
+        if not ask:
+            return Step('stop', None, 'the ball was not found')
+        return Step('help', None, 'the ball was not found: put it where the robot can see it '
+                                  '(and nothing else white near it), then press Enter')
+    if result == 'failed':
+        if fails >= GIVE_UP_FAILS:
+            return Step('stop', None, f'{fails} failed strokes in a row')
+        if fails >= MAX_FAILS:
+            if not ask:
+                return Step('stop', None, f'{fails} failed strokes in a row')
+            return Step('help', None, f'{fails} strokes in a row failed: check the robot and the ball '
+                                      '(move it somewhere open if it is awkward), then press Enter')
+        return Step('next', hint, '')
+    if result == 'lined up':                    # a dry run
+        return Step('stop', None, 'dry run')
+    return Step('stop', None, f'unknown stroke result {result!r}')
+
+
+def _localized(node, log, ask):
+    """On the course: True if AMCL's pose is good (asking the person to fix it
+    once if not). In the test room: True."""
+    if not course.USE_MAP:
+        return True
+    from mini_golf.game import help
+    from mini_golf.navigation import localization
+    for attempt in (1, 2):
         ok, report = localization.check(node, lambda: time.sleep(0.1))
         for line in report:
             log.info(f'localization: {line}')
-        if not ok:
-            log.error('Not localized: set "2D Pose Estimate" in RViz again, check with '
-                      'scripts/check_localization.py, then rerun')
-            return False
-        target = course.target_position()
-    else:
-        # Test mode (course.yaml use_map: false): no map, the target is measured
-        # from where the robot starts.
-        target = course.target_position(goal.world_pose(node, frame))
-        log.info(f'test mode: target at ({target[0]:.2f}, {target[1]:.2f}) in odom, '
-                 f'{course.TARGET_FROM_START} (ahead, left) of the start pose')
+        if ok:
+            return True
+        if attempt == 1 and ask:
+            help.ask_for_help(node, 'not localized: set "2D Pose Estimate" in RViz again, then press Enter')
+    return False
+
+
+def play_game(node, rec, target=None, given_ball=None, hint=None, ask=True, max_strokes=None,
+              startup=False, one_stroke=False):
+    """Play the hole. target: the pin ((x, y), world frame; default course.yaml);
+    given_ball / hint: as play_stroke, for the first stroke; ask: ask a person
+    for help when needed; max_strokes: stop after this many (None: no limit);
+    startup: home, stow and hand over the club first (manipulation/startup.py:
+    the claw opens, so the club must not be in it yet); one_stroke: stop after
+    the first stroke. Returns a GameResult."""
+    from mini_golf.game import help, stroke
+    from mini_golf.manipulation import arm
+    from mini_golf.manipulation import startup as startup_mod
+    from mini_golf.navigation import goal
+    from mini_golf.perception import ball_detector
+    log = node.get_logger()
+    goal.setup(node)
+    frame = course.world_frame()
+    ball_detector.FLOOR_FRAME = frame
+    if not _localized(node, log, ask):
+        log.error('Not localized: set "2D Pose Estimate" in RViz, check with scripts/check_localization.py')
+        rec.finish(result='not localized')
+        return GameResult('stopped', 0, 0, 'not localized')
+    if target is None:
+        target = course.target_position(None if course.USE_MAP else goal.world_pose(node, frame))
+    log.info(f'Game: the pin at ({target[0]:.2f}, {target[1]:.2f}) in {frame}')
+    rec.event('game start', target=target, frame=frame, start_pose=goal.world_pose(node, frame))
     ball_detector.setup(node)
+    if startup:
+        startup_mod.run(node)
+    else:
+        arm.tuck(node)
 
-    startup.run(node)       # home, stow, claw open/close, arm up, gripper to the front
-
-    # 1. Detection
-    ball = ball_search.scan_for_ball(node)   # sweeps the head (and base) until it sees the ball
-    ball_detector.save_debug_images(node)    # head is still pointed at the ball (or the last view)
-    log.info(f'Detection result: ball = {ball}')
-    if ball is None:
-        x0, y0, a0 = goal.world_pose(node, frame)
-        d = course.FALLBACK_BALL_DISTANCE
-        ball = (x0 + d * math.cos(a0), y0 + d * math.sin(a0))
-        log.info(f'No ball detected, assuming it is at ({ball[0]:.2f}, {ball[1]:.2f})')
-
-    # 2. Moving
-    if not shot.line_up(node, ball, target):
-        log.error('Could not drive to the ball, not swinging')
-        return False
-
-    # 3. Swing
-    swing.swing(node)
-
-    (x, y, a), _ = node.get_robot_floor_pose_xya()
-    log.info(f'Shot done. Now at ({x:.2f}, {y:.2f}), angle {a:.2f}')
-    return True
+    strokes = helps = fails = 0
+    result, reason = 'stopped', ''
+    while True:
+        if max_strokes is not None and strokes >= max_strokes:
+            result, reason = 'max strokes', f'{strokes} strokes'
+            break
+        if strokes and not _localized(node, log, ask):
+            result, reason = 'stopped', 'not localized'
+            break
+        strokes += 1
+        r = stroke.play_stroke(node, target, frame, rec, hint=hint,
+                               given_ball=given_ball if strokes == 1 else None, ask=ask)
+        fails = fails + 1 if r.result == 'failed' else 0
+        if r.result == 'stuck' and ask:
+            helps += 1                              # play_stroke asked the person to move it
+        step = next_step(r.result, r.hint, fails, ask)
+        rec.event('after stroke', stroke_result=r.result, reason=r.reason, ball=r.ball,
+                  next=step.action, message=step.message)
+        far = '' if r.ball is None else f', {math.dist(r.ball, target):.2f} m from the pin'
+        log.info(f'Game: stroke {strokes}: {r.result.upper()}{far}')
+        if step.action == 'done':
+            result, reason = 'hit', step.message
+            break
+        if step.action == 'stop':
+            result, reason = 'stopped', step.message
+            break
+        if step.action == 'help':
+            helps += 1
+            answer = help.ask_for_help(node, step.message + ' (or type s to stop)')
+            rec.help(step.message, answer=answer)
+            if answer is None or answer == 's':
+                result, reason = 'stopped', 'stopped by the person'
+                break
+            fails = 0
+        hint = step.hint
+        if one_stroke:
+            result, reason = 'stopped', 'one stroke'
+            break
+    try:
+        arm.tuck(node)
+    except Exception as e:
+        log.warn(f'game: tuck failed ({e})')
+    log.info(f'Game over: {result.upper()} after {strokes} stroke(s) ({reason})')
+    rec.finish(result=result, strokes=strokes, help=helps, reason=reason)
+    return GameResult(result, strokes, helps, reason)

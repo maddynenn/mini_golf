@@ -106,21 +106,32 @@ Skip this in test mode.
 ### T3: play
 
 ```bash
-python3 ~/mini_golf/scripts/play.py
+python3 ~/mini_golf/scripts/give_club.py     # put the club in the gripper (it tucks)
+python3 ~/mini_golf/scripts/play.py          # play the hole
 ```
 
-What happens, in order:
+`play.py` plays strokes until the ball touches the pin (G5). Each stroke:
 
-1. **Startup** (about 1 min): home, stow, initial swing position, gripper out,
-   claw opens 2 s and closes, arm up to the top, club rotated inside.
-2. **Find the ball**: the head sweeps through 3 tilts at each pan angle. If it finds
-   nothing, the base turns 90° and it sweeps again (up to three turns). Pictures of what it saw are
-   saved to `output/debug/debug_color.png` and `debug_mask.png`.
-3. **Line up**: drives so it faces the target with the ball about 0.75 m off its
-   **right** side, where the club head passes (measured: `config/club.yaml`). It goes around the ball on the way.
-4. **Swing**: arm out, club turned to the backswing side while still high, lowered
-   until the gripper tip is 43 cm above the floor (so it never comes down on the ball), through the ball,
-   then raised and tucked again.
+1. **Find the pin and the ball**: the pin with the camera and the lidar; the ball
+   in view (first stroke) or where the last stroke's track says it went (it drives
+   to a viewing spot or sweeps the head if it has to).
+2. **Choose the shot** (`game/shot_planner.py`): the direction and wrist speed
+   with the best chance of touching the pin, or a lay-up closer to it, with room
+   for the robot and the swing.
+3. **Drive and line up**: drives with the club tucked to 0.5 m behind where it
+   will stand, measures the ball again, then lines up precisely with small moves.
+4. **Check and swing**: a lidar check of the swing's arc, then the swing.
+5. **Follow the ball and judge**: the head follows the ball; HIT, MISS or (if it
+   can't tell) UNSURE, when it asks you (y/n).
+
+Between strokes it asks for help (in the terminal) when the ball is stuck
+against something, can't be found, or two strokes in a row fail. Type `s` at a
+prompt to stop. The last line is `Game over: HIT after N stroke(s)` (or `STOPPED
+... (why)`). Options: `--target X Y` (the pin, instead of `config/course.yaml`),
+`--ball X Y` (a rough first ball position), `--one-stroke`, `--max-strokes N`,
+`--no-ask` (stop instead of asking), `--startup` (home, stow and take the club
+first, instead of `give_club.py`). Everything is logged in
+`output/games/<time>_game/`.
 
 The robot never drives with the club out: every drive and base turn first checks
 the arm is tucked (club high and inside) or stowed, and tucks it if not.
@@ -167,6 +178,7 @@ Without the robot:
 | `python3 ~/mini_golf/scripts/run_approach.py [--ball X Y] [--target X Y] [--check] [--show]` | Drive to the staging pose and line up precisely for a straight shot (no swing): logs every correction and the final errors; `--check` runs the pre-swing check, `--show` lowers the club to 6 cm behind the ball to measure |
 | `python3 ~/mini_golf/scripts/run_search.py --hint X Y [--last X Y] [--driver nav2] [--no-ask]` | Find the ball starting from where it should be: look there and round it, drive to a viewing spot if it's out of view, then sweep, then ask for help |
 | `python3 ~/mini_golf/scripts/run_hit_check.py --pin X Y [--rolls 5] [--no-ask]` | Roll the ball at the pin by hand; the robot tracks it and judges HIT / MISS / UNSURE (asks you if unsure), then you say what really happened and it keeps score |
+| `python3 ~/mini_golf/scripts/play.py [--target X Y] [--ball X Y] [--one-stroke] [--max-strokes N] [--no-ask] [--startup]` | The whole hole (G5): strokes until the ball touches the pin, asking for help when stuck or lost; logs everything in `output/games/<time>_game/` |
 | `python3 ~/mini_golf/scripts/run_stroke.py --target X Y [--ball X Y \| --hint X Y] [--dry-run] [--no-ask]` | One stroke end to end (G4): find the ball and pin, choose the shot, drive, line up, check, swing, track, judge the hit; logs everything in `output/games/<time>_stroke/` |
 | `python3 ~/mini_golf/scripts/plan_shot.py --ball X Y --target X Y [--box X0 Y0 X1 Y1] [--grid DIR]` | Choose a shot offline (G3): the best directions and speeds, the chance of a hit, where misses end, where the robot would stand; saves a picture. No robot needed |
 | `python3 ~/mini_golf/scripts/analyze_tracks.py [DIR ...] [--skip S] [--plot PNG]` | How jumpy the logged ball tracks are (along / across the line of sight, moving / still, by head speed) and the `tracker.HEAD_MOTION_SIGMA` they suggest; no robot needed |
@@ -222,7 +234,8 @@ src/mini_golf/        the code
                       where the ball is (ball_obstacle.py), localization check (localization.py)
   manipulation/       startup.py, swing.py, arm.py (keeps the arm off the basket; tuck),
                       club.py (club head position against arm extension)
-  game/               course.py (mode, target), shot.py (where to stand), play.py (the full shot),
+  game/               course.py (mode, target), shot.py (where to stand), play.py (the game loop, G5),
+                      stroke.py (one stroke, G4), shot_planner.py (choosing the shot, G3),
                       help.py (asking a person: log a message, wait for a key press),
                       shot_model.py (swing speed -> roll distance and direction),
                       record.py (the game log), ball_model.py (where a hit ball rolls
