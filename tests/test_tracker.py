@@ -131,3 +131,66 @@ def test_predicted_rest_and_is_stopped():
 
 def test_speeds_between_points():
     assert tracker.speeds([(0.0, 0.0, 0.0), (0.5, 0.3, 0.4)]) == pytest.approx([1.0])
+
+
+# --- detection noise while the head turns (after R1) ---
+
+def test_detection_sigma_grows_with_head_speed_and_range():
+    assert tracker.detection_sigma(0.0, 2.0) == tracker.POS_SIGMA
+    assert tracker.detection_sigma(1.0, 2.0) == pytest.approx(tracker.POS_SIGMA + 2 * tracker.HEAD_MOTION_SIGMA)
+    assert tracker.detection_sigma(-1.0, 1.0) < tracker.detection_sigma(1.0, 2.0)
+
+
+def test_image_time_is_now_minus_the_images_age():
+    assert tracker.image_time(100.0, 5_000_000_000, 4_900_000_000) == pytest.approx(99.9)
+    assert tracker.image_time(100.0, 5_000_000_000, 0) == 100.0            # no stamp
+    assert tracker.image_time(100.0, 5_000_000_000, 5_100_000_000) == 100.0   # from the future
+    assert tracker.image_time(100.0, 5_000_000_000, 1_000_000_000) == 100.0   # far too old
+
+
+def jumpy_frames(path, seed=4, jump=0.25, every=4):
+    """Like frames(), but every `every`th detection while the ball moves jumps
+    sideways by about `jump` m (as R1's did while the head turned), and says so
+    through its sigma, as the ROS tracker does from the head's speed."""
+    rng = random.Random(seed)
+    for k in range(int(20 * FPS)):
+        t = 0.5 + k / FPS
+        p, q = path(t), path(t + 0.05)
+        moving = math.hypot(q[0] - p[0], q[1] - p[1]) > 0.005
+
+        def detect(roi, p=p, k=k, moving=moving):
+            if moving and k % every == 0:
+                side = rng.choice((-1, 1)) * jump
+                return (p[0] + rng.gauss(0, 0.01), p[1] + side, 0.3, ('head turning',))
+            return (p[0] + rng.gauss(0, 0.01), p[1] + rng.gauss(0, 0.01), 0.02, ('head still',))
+        yield t, detect
+
+
+def test_jumpy_detections_are_trusted_less_and_logged():
+    track = tracker.run_tracker(jumpy_frames(roll), (0.0, 0.0))
+    assert track.status == 'stopped'
+    assert track.predicted_rest == pytest.approx((true_rest(), 0.0), abs=0.03)
+    assert len(track.head) == len(track.points)
+    assert {h[0] for h in track.head} == {'head turning', 'head still'}
+
+
+def test_lost_after_jumpy_detections_predicts_the_rest_only_with_their_sigma():
+    """The ball goes out of sight at 1.2 m after jumpy detections. With each
+    detection's own noise the predicted rest is close; with one fixed noise the
+    jumps (and a jumpy first detection) give the filter a sideways velocity."""
+    def hide(gen):
+        for t, d in gen:
+            yield t, (lambda roi, d=d, t=t: None if roll(t)[0] > 1.2 else d(roi))
+
+    def fixed_sigma(gen):
+        for t, d in gen:
+            yield t, (lambda roi, d=d: (lambda r: None if r is None else r[:2])(d(roi)))
+
+    rest = (true_rest(), 0.0)
+    err = lambda tr: math.dist(tr.predicted_rest, rest)   # noqa: E731
+    with_sigma = sorted(err(tracker.run_tracker(hide(jumpy_frames(roll, seed=s)), (0.0, 0.0)))
+                        for s in range(10))
+    fixed = sorted(err(tracker.run_tracker(fixed_sigma(hide(jumpy_frames(roll, seed=s))), (0.0, 0.0)))
+                   for s in range(10))
+    assert with_sigma[5] < 0.4 and with_sigma[-1] < 0.6
+    assert fixed[5] > 1.0

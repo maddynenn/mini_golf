@@ -92,8 +92,124 @@ def sim_run(*args, timeout=240):
      'from camera+lidar'),
     (('--scenario', 'boxes', 'run_obstacle_map.py', '--seconds', '2', '--no-turn'),
      'cells marked by the lidar'),
+    (('--scenario', 'boxes', 'go_to_goal.py', '3.0', '0.5', '0.0'), 'Reached goal'),
+    (('--scenario', 'hit_check', 'run_hit_check.py', '--pin', '2.0', '0.0', '--rolls', '2', '--no-ask'),
+     '0 wrong (0 false hits)'),     # a hit whose bounce the camera misses is (rightly) unsure
 ])
 def test_scripts_run_against_the_sim(args, expect):
-    code, out = sim_run('--speed', '5', *args)
+    # The hit check needs the ball's bounce off the pin on camera: at 5x time the
+    # number of frames that catch it depends on the computer's load (then it is,
+    # rightly, unsure). 3x keeps it steady.
+    speed = '3' if 'run_hit_check.py' in args else '5'
+    code, out = sim_run('--speed', speed, *args)
     assert code == 0, out[-2000:]
     assert expect in out, out[-2000:]
+
+
+def test_fake_nav2_driving_through_an_unmarked_ball_is_caught():
+    """go_to_goal.py doesn't mark the ball, and the lidar can't see it: driving
+    through it is recorded (the game must mark it: navigation/ball_obstacle.py)."""
+    code, out = sim_run('--speed', '5', '--ball', '1.2', '-0.4', 'go_to_goal.py', '2.4', '-0.8', '0.0')
+    assert code == 0, out[-2000:]
+    assert "base touched ball" in out, out[-1000:]
+
+
+
+APPROACH = ('run_approach.py', '--ball', '1.5', '-1.0', '--target', '3.5', '0.0')
+
+
+def _events(out):
+    return out.rsplit('events', 1)[-1]
+
+
+def test_approach_lines_up_with_nav2_and_show_never_touches_the_ball():
+    code, out = sim_run('--speed', '5', '--scenario', 'approach', *APPROACH, '--driver', 'nav2', '--show',
+                        timeout=400)
+    assert code == 0, out[-2000:]
+    assert 'Lined up in' in out, out[-2000:]
+    assert 'hit' not in _events(out) and 'base touched ball' not in out, out[-500:]
+
+
+def test_approach_then_swing_hits_the_ball():
+    code, out = sim_run('--speed', '5', '--scenario', 'approach', *APPROACH, '--check', '--swing', '2.0',
+                        timeout=400)
+    assert code == 0, out[-2000:]
+    assert 'pre-swing check: ok' in out and 'Swing: swung' in out, out[-2000:]
+    assert "'hit'" in _events(out), out[-500:]
+
+
+def test_box_in_the_swing_arc_is_caught_before_driving():
+    """G2's stance check sees the box on the lidar map and doesn't drive."""
+    code, out = sim_run('--speed', '5', '--scenario', 'arc_box', *APPROACH, timeout=400)
+    assert 'Stance: an obstacle in the swing arc' in out and 'Not driving' in out, out[-2000:]
+    assert 'robot (0.000, 0.000' in out, out[-300:]
+
+
+def test_box_in_the_swing_arc_calls_the_swing_off():
+    """Without the stance check, N5 still refuses at the last moment."""
+    code, out = sim_run('--speed', '5', '--scenario', 'arc_box', *APPROACH, '--swing', '2.0',
+                        '--no-stance-check', timeout=400)
+    assert 'swing arc' in out and 'called off by the pre-swing check' in out, out[-2000:]
+    assert 'hit' not in _events(out), out[-500:]
+
+
+
+def test_search_drives_to_see_a_ball_behind_a_box():
+    code, out = sim_run('--speed', '5', '--scenario', 'search_hidden', 'run_search.py', '--hint', '2.7', '0.0',
+                        '--driver', 'nav2', '--no-ask', timeout=400)
+    assert code == 0 and 'how: viewpoint' in out, out[-2000:]
+    assert 'base touched ball' not in out
+
+
+def test_search_away_from_the_hint_falls_back_to_the_sweep():
+    code, out = sim_run('--speed', '5', '--scenario', 'search_open', 'run_search.py', '--hint', '2.0', '1.2',
+                        '--no-ask', timeout=400)
+    assert code == 0 and 'how: sweep' in out, out[-2000:]
+
+
+def test_search_asks_for_help_when_the_ball_is_nowhere():
+    code, out = sim_run('--speed', '5', '--scenario', 'empty', 'run_search.py', '--hint', '2.0', '0.5',
+                        '--no-drive', '--pin', '3.5', '0.0', timeout=600)
+    assert 'HELP NEEDED' in out and 'how: help' in out, out[-2000:]
+
+
+
+# R2's 3.7: the pin in view, white scraps on the floor, a --ball 30 cm off
+
+def test_approach_ignores_the_pin_in_view():
+    code, out = sim_run('--speed', '5', '--scenario', 'approach_pin', 'run_approach.py', '--target', '2.5',
+                        '0.0', '--check', timeout=400)
+    assert 'Lined up in' in out and 'pre-swing check: ok' in out, out[-2000:]
+    assert 'base touched ball' not in out
+
+
+def test_approach_stops_when_several_ball_like_things_are_in_view():
+    code, out = sim_run('--speed', '5', '--scenario', 'approach_r2', 'run_approach.py', '--target', '2.5',
+                        '0.0', timeout=400)
+    assert 'ball-like things in view' in out and 'Not driving' in out, out[-2000:]
+    assert 'robot (0.000, 0.000' in out
+
+
+def test_approach_checks_a_wrong_ball_hint_with_the_camera():
+    """--ball 30 cm off (as in R2): the camera finds the real ball near it, the
+    robot lines up on that, ignores the scraps, and never touches the ball."""
+    code, out = sim_run('--speed', '5', '--scenario', 'approach_r2', 'run_approach.py', '--target', '2.5',
+                        '0.0', '--ball', '1.5', '-1.0', '--check', timeout=400)
+    assert 'Ball checked: at (1.50, -0.70)' in out and 'Lined up in' in out, out[-2000:]
+    assert 'base touched ball' not in out and 'hit' not in _events(out)
+
+
+
+def test_approach_keeps_the_arm_tucked_while_it_looks():
+    """R3: the arm, extended during the approach, hid the ball at the last looks.
+    Now the extension is only chosen; the arm stays at the tucked 0.2 m (the
+    trace) until the swing, which extends it to the chosen value."""
+    import csv
+    import glob
+    code, out = sim_run('--speed', '5', '--scenario', 'approach_pin', 'run_approach.py', '--target', '2.5',
+                        '0.0', timeout=400)
+    assert 'Lined up in' in out, out[-2000:]
+    folder = max(glob.glob(os.path.join(REPO, 'output', 'games', '*_approach')), key=os.path.getmtime)
+    ext = [float(r['wrist_extension']) for r in csv.DictReader(open(os.path.join(folder, 'trace.csv')))
+           if r['wrist_extension']]
+    assert ext and max(ext) <= 0.21, max(ext)

@@ -2,14 +2,16 @@
 
     setup(node)              subscribe to the camera, tilt the head down
     find_ball(node)          ball (x, y) in FLOOR_FRAME from the latest frames, or None
-    detect_ball(node, frame=, roi=, exclude=, quiet=)
+    detect_ball(node, frame=, roi=, exclude=, quiet=, body=)
                              the same as a Detection (position, pixel, size, depth),
                              in any frame (e.g. base_link), optionally only inside a
-                             region of the image and ignoring the pin's pixels
+                             region of the image and ignoring the pin's pixels; the
+                             robot's own body is ignored (perception/robot_body.py)
     measure_ball(node, frame, n)   median and spread over n fresh frames (still ball)
     project(node, point, frame)    the colour-image pixel where a 3D point appears
     pin_exclusion(x, y, shape)     an Exclusion for the target, for exclude=
-    save_debug_images(node)  write the current frame + white mask to output/debug/
+    save_debug_images(node)  write the current frame, white mask and robot-body mask
+                             to output/debug/
     upright_picture(node)    the current frame turned upright (for logs)
 
 Uses the head D435i camera (same topic names in sim and on the real robot):
@@ -32,6 +34,7 @@ floor or carpet.
 Test it on its own with scripts/run_detection.py. The target (the pin) is not
 detected yet: its position is set in config/course.yaml.
 """
+import math
 import os
 import time
 from collections import namedtuple
@@ -48,6 +51,7 @@ import cv2
 from tf2_geometry_msgs import do_transform_point
 
 from mini_golf import paths
+from mini_golf.perception import robot_body
 
 # --- Frames / topics ---
 # The ball is reported in the map frame, the same frame Nav2 goals use
@@ -98,12 +102,18 @@ SIZE_RATIO_MAX = 2.0
 MIN_BALL_HEIGHT = -0.08    # m
 MAX_BALL_HEIGHT = 0.12     # m
 DEPTH_PATCH = 5            # NxN patch for a robust (median) depth reading
+# Ignore the robot's own arm, wrist, gripper, markers and club in the image, and
+# detections under the base (perception/robot_body.py). R1: a white square on
+# the wrist was taken for the ball.
+ROBOT_BODY_MASK = True
+BODY_TF_TIMEOUT = 0.05     # s per arm-frame lookup; frames TF doesn't have are then skipped
 
 _bridge = CvBridge()
 
 
-def setup(node):
-    """Subscribe to the head camera and tilt the head down to see the floor."""
+def setup(node, tilt_head=True):
+    """Subscribe to the head camera and tilt the head down to see the floor.
+    tilt_head=False leaves the head where it is (e.g. after run_look_at.py)."""
     node.latest_color = None
     node.latest_depth = None
     node.depth_info = None
@@ -133,9 +143,12 @@ def setup(node):
     time.sleep(1.0)
 
     # Point the head down-and-forward so the ball is in view, then let frames arrive.
-    node.move_to_pose({'joint_head_pan': HEAD_PAN, 'joint_head_tilt': HEAD_TILT}, blocking=True)
-    time.sleep(2.0)
-    node.get_logger().info('detection: head tilted down, waiting for camera frames')
+    if tilt_head:
+        node.move_to_pose({'joint_head_pan': HEAD_PAN, 'joint_head_tilt': HEAD_TILT}, blocking=True)
+        time.sleep(2.0)
+        node.get_logger().info('detection: head tilted down, waiting for camera frames')
+    else:
+        node.get_logger().info('detection: head left where it is, waiting for camera frames')
     _wait_for_frames(node, timeout=10.0)
 
 
@@ -178,21 +191,45 @@ def step_exclusion(x, y, low_radius, high_radius, split=2 * BALL_RADIUS + 0.01):
                      (low_radius, low_radius, high_radius, high_radius))
 
 
-def find_ball(node, frame=None, roi=None, exclude=(), quiet=False):
+def find_ball(node, frame=None, roi=None, exclude=(), quiet=False, body=ROBOT_BODY_MASK):
     """Return the white golf ball's (x, y) in frame (default FLOOR_FRAME), or None
     if not seen. See detect_ball() for the options."""
-    d = detect_ball(node, frame, roi, exclude, quiet)
+    d = detect_ball(node, frame, roi, exclude, quiet, body)
     return None if d is None else (d.x, d.y)
 
 
-def detect_ball(node, frame=None, roi=None, exclude=(), quiet=False):
+def detect_ball(node, frame=None, roi=None, exclude=(), quiet=False, body=ROBOT_BODY_MASK,
+                near=None, near_radius=None):
     """The best golf-ball candidate in the latest frames, as a Detection, or None.
+    Without near: the first candidate that passes every check (biggest blob first).
+    near: (x, y) in frame where the ball should be: the candidate nearest it,
+    and only within near_radius (m) if given. See detect_balls() for the rest.
+    """
+    if near is None:
+        found = detect_balls(node, frame, roi, exclude, quiet, body, limit=1)
+        return found[0] if found else None
+    found = detect_balls(node, frame, roi, exclude, quiet, body)
+    if not found:
+        return None
+    best = min(found, key=lambda d: math.hypot(d.x - near[0], d.y - near[1]))
+    if near_radius is not None and math.hypot(best.x - near[0], best.y - near[1]) > near_radius:
+        return None
+    return best
+
+
+def detect_balls(node, frame=None, roi=None, exclude=(), quiet=False, body=ROBOT_BODY_MASK,
+                 limit=None):
+    """Every golf-ball candidate in the latest frames that passes the checks
+    (biggest blob first, at most MAX_CANDIDATES blobs looked at, or limit found),
+    as Detections. Several means several ball-like things are in view.
 
     frame: frame to report in (default FLOOR_FRAME); its z = 0 must be the floor
         (map, odom and base_link all are).
     roi: (u0, v0, u1, v1) in raw colour-image pixels: only look inside it.
     exclude: Exclusion()s (e.g. the pin) whose white pixels aren't ball.
     quiet: don't log every rejected blob (for running on every frame).
+    body: ignore the robot's own body (robot_body_mask()) and detections under
+        the base.
     """
     frame = FLOOR_FRAME if frame is None else frame
     info_log = (lambda *a: None) if quiet else node.get_logger().info
@@ -201,7 +238,7 @@ def detect_ball(node, frame=None, roi=None, exclude=(), quiet=False):
     info = node.depth_info
     if color_msg is None or depth_msg is None or info is None:
         node.get_logger().warn('find_ball: no camera data yet')
-        return None
+        return []
 
     bgr = _bridge.imgmsg_to_cv2(color_msg, desired_encoding='bgr8')
     depth = _bridge.imgmsg_to_cv2(depth_msg, desired_encoding='passthrough')
@@ -218,8 +255,14 @@ def detect_ball(node, frame=None, roi=None, exclude=(), quiet=False):
     if exclude:
         tf = lookup(node, frame, camera_frame, depth_msg.header.stamp)
         if tf is None:
-            return None
+            return []
         mask = _remove_excluded(mask, depth, info, sx, sy, transform_matrix(tf), exclude)
+    if body:
+        body_px = robot_body_mask(node, camera_frame, depth_msg.header.stamp, info, sx, sy,
+                                  mask.shape[1], mask.shape[0])
+        if body_px is not None:
+            mask[body_px > 0] = 0
+    found = []
     for u, v, radius_px in _find_ball_blobs(node, bgr, mask, quiet):
         # The blob pixel is in the colour image; sample depth at the matching
         # pixel (scaled in case depth and colour differ in resolution). Shrink
@@ -243,17 +286,56 @@ def detect_ball(node, frame=None, roi=None, exclude=(), quiet=False):
         point_cam = _surface_to_center(point_cam, BALL_RADIUS)   # front face -> ball centre
         point_floor = _to_floor_frame(node, point_cam, camera_frame, frame, depth_msg.header.stamp)
         if point_floor is None:
-            return None                          # TF is broken; other blobs won't help
+            return found                         # TF is broken; other blobs won't help
 
         height = point_floor[2]
         if not MIN_BALL_HEIGHT <= height <= MAX_BALL_HEIGHT:
             info_log(f'find_ball: blob at ({u}, {v}) is {height:.2f} m above the floor, not a ball')
             continue
+        if body:
+            in_base = point_floor if frame == 'base_link' else _to_floor_frame(
+                node, point_cam, camera_frame, 'base_link', depth_msg.header.stamp)
+            if in_base is not None and robot_body.in_base(in_base[0], in_base[1]):
+                info_log(f'find_ball: blob at ({u}, {v}) is under the robot, not a ball')
+                continue
 
         info_log(f'find_ball: ball at ({point_floor[0]:.2f}, {point_floor[1]:.2f}) in {frame}')
-        return Detection(point_floor[0], point_floor[1], point_floor[2], u, v, radius_px, z, frame)
+        found.append(Detection(point_floor[0], point_floor[1], point_floor[2], u, v, radius_px, z, frame))
+        if limit is not None and len(found) >= limit:
+            break
+    return found
 
-    return None
+
+def robot_body_mask(node, camera_frame, stamp, info, sx, sy, width, height):
+    """uint8 mask (colour-image size, 255 = robot) of the pixels showing the
+    robot's arm, wrist, gripper, markers and club, for the image taken at stamp;
+    None if the joints or TF aren't known. The arm frames come from TF (the
+    latest: the arm is still while the camera looks for the ball); frames TF
+    doesn't have are skipped (and not asked for again)."""
+    from mini_golf.manipulation import arm
+    joints = arm.joint_positions(node)
+    if joints is None:
+        return None
+    try:
+        cam_from_base = transform_matrix(_lookup_at(node, camera_frame, 'base_link', stamp))
+    except Exception:
+        return None
+    missing = node.__dict__.setdefault('body_frames_missing', set())
+    points = {}
+    for f in robot_body.FRAMES:
+        if f in missing:
+            continue
+        try:
+            tf = node.tf2_buffer.lookup_transform('base_link', f, Time(),
+                                                  timeout=Duration(seconds=BODY_TF_TIMEOUT))
+        except Exception:
+            missing.add(f)
+            node.get_logger().warn(f'find_ball: no TF for {f}; the robot-body mask leaves it out')
+            continue
+        tr = tf.transform.translation
+        points[f] = (tr.x, tr.y, tr.z)
+    caps = robot_body.capsules(points, joints)
+    return robot_body.body_mask(caps, cam_from_base, info.k, sx, sy, width, height)
 
 
 def project(node, point, frame):
@@ -281,23 +363,50 @@ BallMeasurement = namedtuple('BallMeasurement', 'x y spread count')
 MEASURE_FRAME_TIMEOUT = 3.0     # s to wait for each fresh frame
 
 
-def measure_ball(node, frame=None, n=5, min_count=None, exclude=(), roi=None):
+def measure_ball(node, frame=None, n=5, min_count=None, exclude=(), roi=None, near=None,
+                 near_radius=None):
     """Detect the ball on n fresh frames and return a BallMeasurement (median
     position and spread), or None if it was seen on fewer than min_count of
-    them (default: more than half). For precise, still-ball positions."""
+    them (default: more than half). For precise, still-ball positions.
+    near, near_radius: as detect_ball() (the candidate nearest where it should be)."""
     min_count = n // 2 + 1 if min_count is None else min_count
     points = []
     for _ in range(n):
         if not wait_for_fresh_frames(node, MEASURE_FRAME_TIMEOUT):
             node.get_logger().warn('measure_ball: no fresh camera frame')
             continue
-        d = detect_ball(node, frame, roi, exclude, quiet=True)
+        d = detect_ball(node, frame, roi, exclude, quiet=True, near=near, near_radius=near_radius)
         if d is not None:
             points.append((d.x, d.y))
     if len(points) < min_count:
         node.get_logger().info(f'measure_ball: ball seen on {len(points)} of {n} frames')
         return None
     return summarise(points)
+
+
+CLUSTER_DIST = 0.10          # m: candidates closer than this on different frames are one thing
+
+
+def ball_candidates(node, frame=None, n=5, exclude=(), min_count=None):
+    """The ball-like things in view: every candidate on n fresh frames, grouped
+    into places (within CLUSTER_DIST). [(x, y, count)], most often seen first;
+    only places seen on at least min_count frames (default: more than half)."""
+    min_count = n // 2 + 1 if min_count is None else min_count
+    groups = []                                   # [[sum_x, sum_y, count]]
+    for _ in range(n):
+        if not wait_for_fresh_frames(node, MEASURE_FRAME_TIMEOUT):
+            continue
+        for d in detect_balls(node, frame, None, exclude, quiet=True):
+            for g in groups:
+                if math.hypot(g[0] / g[2] - d.x, g[1] / g[2] - d.y) < CLUSTER_DIST:
+                    g[0] += d.x
+                    g[1] += d.y
+                    g[2] += 1
+                    break
+            else:
+                groups.append([d.x, d.y, 1])
+    out = [(g[0] / g[2], g[1] / g[2], g[2]) for g in groups if g[2] >= min_count]
+    return sorted(out, key=lambda c: -c[2])
 
 
 def summarise(points):
@@ -329,6 +438,42 @@ def upright_picture(node):
     return cv2.rotate(bgr, cv2.ROTATE_90_CLOCKWISE)
 
 
+MARK_COLOURS = {'ball': (0, 200, 0), 'candidate': (0, 0, 255), 'expected': (0, 220, 255),
+                'pin': (255, 120, 0)}
+
+
+def annotated_picture(node, marks, frame, body=True):
+    """The latest colour frame turned upright (BGR) with marks drawn on it, or
+    None. marks: [(kind, (x, y), label)] in frame, kind one of MARK_COLOURS
+    ('ball' = chosen, green circle; 'candidate' = other ball-like things, red;
+    'expected' = where the ball should be, yellow cross; 'pin', blue). The
+    robot-body mask is tinted red when body. For game logs (run_approach.py)."""
+    if node.latest_color is None:
+        return None
+    raw = _bridge.imgmsg_to_cv2(node.latest_color, desired_encoding='bgr8').copy()
+    h = raw.shape[0]
+    if body and node.latest_depth is not None and node.depth_info is not None:
+        dm = node.latest_depth
+        mask = robot_body_mask(node, dm.header.frame_id, dm.header.stamp, node.depth_info,
+                               dm.width / raw.shape[1], dm.height / raw.shape[0], raw.shape[1], h)
+        if mask is not None:
+            raw[mask > 0] = (0.5 * raw[mask > 0] + (0, 0, 127)).astype(np.uint8)
+    up = cv2.rotate(raw, cv2.ROTATE_90_CLOCKWISE)
+    for kind, xy, label in marks:
+        uv = project(node, (xy[0], xy[1], BALL_RADIUS), frame)
+        if uv is None:
+            continue
+        p = (int(round(h - 1 - uv[1])), int(round(uv[0])))        # raw (u, v) -> upright (x, y)
+        c = MARK_COLOURS.get(kind, (255, 255, 255))
+        if kind == 'expected':
+            cv2.drawMarker(up, p, c, cv2.MARKER_CROSS, 14, 2)
+        else:
+            cv2.circle(up, p, 9 if kind == 'ball' else 7, c, 2)
+        if label:
+            cv2.putText(up, label, (p[0] + 8, p[1] - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.35, c, 1)
+    return up
+
+
 def save_debug_images(node):
     """Save what the head camera sees now, and its white mask, to output/debug/."""
     if node.latest_color is None:
@@ -342,7 +487,21 @@ def save_debug_images(node):
     upright = cv2.rotate(bgr, cv2.ROTATE_90_CLOCKWISE)
     cv2.imwrite(os.path.join(paths.DEBUG_DIR, 'debug_color.png'), upright)
     cv2.imwrite(os.path.join(paths.DEBUG_DIR, 'debug_mask.png'), white_mask(upright))
-    node.get_logger().info(f'Saved debug_color.png and debug_mask.png to {paths.DEBUG_DIR}')
+    saved = 'debug_color.png and debug_mask.png'
+    depth_msg, info = node.latest_depth, node.depth_info
+    if depth_msg is not None and info is not None:
+        sx, sy = depth_msg.width / bgr.shape[1], depth_msg.height / bgr.shape[0]
+        body = robot_body_mask(node, depth_msg.header.frame_id, depth_msg.header.stamp, info,
+                               sx, sy, bgr.shape[1], bgr.shape[0])
+        if body is not None:
+            # The robot-body mask over the picture (tinted red): check it covers the arm,
+            # wrist, gripper and club, and nothing else.
+            tinted = bgr.copy()
+            tinted[body > 0] = (0.5 * tinted[body > 0] + (0, 0, 127)).astype(np.uint8)
+            cv2.imwrite(os.path.join(paths.DEBUG_DIR, 'debug_body.png'),
+                        cv2.rotate(tinted, cv2.ROTATE_90_CLOCKWISE))
+            saved += ' and debug_body.png'
+    node.get_logger().info(f'Saved {saved} to {paths.DEBUG_DIR}')
 
 
 # --- helpers ---------------------------------------------------------------

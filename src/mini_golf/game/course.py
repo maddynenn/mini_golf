@@ -7,6 +7,8 @@
     target_position(start)  the target (x, y) in world_frame(), for either mode
     TARGET_SHAPE            the target's size and colour (a TargetShape)
     FALLBACK_BALL_DISTANCE  m straight ahead to assume the ball is if it isn't found
+    TEST_ROOM_DRIVER        test room: 'odom_drive' or 'nav2' (launch with use_map:=false)
+    uses_nav2()             True if drives go through Nav2 (course, or test room with nav2)
 
 The target (a bowling pin for now) is the object the ball has to touch. Its
 position is set in config/course.yaml, either by hand or by clicking it in RViz
@@ -65,6 +67,20 @@ TARGET_FROM_START = tuple(float(c) for c in
                           _get(_course, 'target_from_start', 'hole_from_start', (3.0, 0.0)))
 TARGET_SHAPE = _shape(_course.get('target_shape'))
 FALLBACK_BALL_DISTANCE = float(_course['fallback_ball_distance'])
+TEST_ROOM_DRIVERS = ('odom_drive', 'nav2')
+TEST_ROOM_DRIVER = str(_course.get('test_room_driver', 'odom_drive'))
+if TEST_ROOM_DRIVER not in TEST_ROOM_DRIVERS:
+    raise ValueError(f'course.yaml test_room_driver must be one of {TEST_ROOM_DRIVERS}, '
+                     f'not {TEST_ROOM_DRIVER!r}')
+
+
+def uses_nav2(use_map=None, driver=None):
+    """True if the robot drives with Nav2: on the course always, in the test room
+    if test_room_driver is nav2 (the navigation launch with use_map:=false makes
+    map = odom, so odom positions are Nav2 goals as they are)."""
+    use_map = USE_MAP if use_map is None else use_map
+    driver = TEST_ROOM_DRIVER if driver is None else driver
+    return use_map or driver == 'nav2'
 
 
 def world_frame():

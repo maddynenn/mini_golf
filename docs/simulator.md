@@ -39,13 +39,16 @@ use.
 |---|---|
 | Arm, wrist, gripper, head joints | Move at set speeds (or the velocity the goal asks for), within the joint limits, only in position mode. Reported on `/joint_states` with velocities |
 | The driver's goal handling | One goal at a time: a new goal cuts a running blocking `move_to_pose` short, and a goal within 0.2 s of a running one is rejected, as on the robot |
-| Base | `translate_mobile_base` / `rotate_mobile_base` in position mode; `/stretch/cmd_vel` in navigation mode |
+| Base | `translate_mobile_base` / `rotate_mobile_base` in position mode; `/stretch/cmd_vel` in navigation mode. If the base ever overlaps the ball, the ball is pushed out and the event `base touched ball` is recorded (the rules don't allow it) |
+| Nav2 (`navigate_to_pose`) | `devtools/sim/fake_nav.py`, swapped in for rclpy's ActionClient, so `goal.go_to` and `go_to_goal.py` run unchanged. A* on a 5 cm grid round the walls, boxes and pin, and round the ball only if the game marked it on `/ball_obstacle` (the lidar can't see it). Drives at 0.3 m/s, only in navigation mode, and stops up to 8 cm / 7° off the goal (inside Nav2's 0.15 m / 0.25 rad tolerance), so later steps have real errors to fix. Aborts if the goal is blocked or unreachable |
 | Head camera | 424 × 240 colour and aligned depth (mm, with noise), 15 fps, mounted on its side as on the robot. Camera pose from the robot's URDF |
 | Lidar | `/scan_filtered` and `/scan`, 720 beams, 17 cm up, facing backwards. Sees the walls, boxes taller than 17 cm, and the pin |
 | TF | `map` = `odom`, `base_link`, head links, camera optical frames, `laser` |
 | Ball | Rolls with a constant deceleration (0.4 m/s²), bounces off walls, boxes and the pin, keeping 60 % of its speed |
-| Club | Its head (the measured club in `config/club.yaml`, `club.club_head_at_impact`, or the hand measurements without it; turned about the wrist by the wrist yaw) hits the ball if it sweeps through it while the club is low. The robot's body doesn't hide the impact spot in the sim, unlike on the robot |
+| Club | Its head (the measured club in `config/club.yaml`, `club.club_head_at_impact`, or the hand measurements without it; turned about the wrist by the wrist yaw) hits the ball if it sweeps through it while the club is low |
+| Robot body in the picture | The arm, wrist, gripper and club, drawn dark (they hide what's behind them), and a white label on the wrist (an ArUco marker on the robot) whose depth pixels show what's behind the arm. That is R1's false ball: without the detector's robot-body mask the label is taken for a ball on the floor. The arm links and markers are also in the fake TF (`robot_model.arm_frames`; the gripper pointing down, as R1's heights say) |
 | Pin | A bowling pin's profile. A hard hit nudges it 2 cm |
+| The logger | Like the robot's (rclpy): a line of code that logs may only ever log at one level; a second level from the same line raises `ValueError('Logger severity cannot be changed between calls.')`, as it did on the robot in R3 |
 | The person | Answers prompts: places the ball at the club head ("place the ball..."), takes it away, slides it along the club face, pushes the pin (1, 2, 3 cm then `q`), rolls the ball when the log says "roll the ball now", answers `y` to y/n questions, otherwise presses Enter |
 
 Scenarios (`src/mini_golf/devtools/sim/scenarios.py`; the robot starts at the
@@ -58,13 +61,19 @@ odom origin, facing +x, stowed):
 | `empty` | No ball (scripts that ask for it to be placed) |
 | `boxes` | `open` plus two round boxes taller than the lidar |
 | `pin_touch` | Ball touching the pin at (1.5, 0) |
+| `search_hidden` | Ball at (2.7, 0.05) behind a 60 cm box at (2, 0): `run_search.py --hint 2.7 0.0` must drive to see it |
+| `search_open` | Ball at (2.1, -0.35) in the open: `--hint 2.0 -0.3` finds it at the hint, `--hint 2.0 1.2` by the sweep |
+| `approach`, `arc_box` | Ball at (1.5, -1.0), pin at (3.5, 0); `arc_box` adds a box in the club's follow-through: `run_approach.py --ball 1.5 -1.0 --target 3.5 0.0 [--swing 2.0]` |
+| `hit_check` | Pin at (2, 0), no ball; for `run_hit_check.py --pin 2.0 0.0`: the simulated person puts the ball 1 m short of the pin and rolls it straight at it, 6 cm past its edge, well past it, then too slowly (in turn), and answers truthfully whether it touched |
 
 ## Not simulated yet
 
-Nav2 and AMCL (so not `go_to_goal.py`, `check_localization.py`, `play.py` on
-the real course, or `run_line_up.py` without `--ball`), the robot's own body and
-club in the camera picture, the basket, and anything about how the real
-hardware differs. Those come with the rest of F3 (`PLAN.md`).
+AMCL (so not `check_localization.py`, or `play.py` on the real course), Nav2's
+recovery behaviours and costmap details (the fake plans on the true obstacles,
+not on what the lidar has seen), the base and mast in
+the camera picture (only the arm, gripper, club and wrist label are drawn), the
+basket, and anything about how the real hardware differs: the simulated shots
+roll shorter than R1's and don't curve left. Those come with the rest of F3 (`PLAN.md`).
 
 ## Files
 

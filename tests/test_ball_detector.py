@@ -20,7 +20,7 @@ FX = FY = 300.0
 CX, CY = 212.0, 120.0
 CAM_HEIGHT = 1.0
 R = detection.BALL_RADIUS
-BRIDGE = cv_bridge.CvBridge()
+from mini_golf.ros_utils import image_msg  # noqa: E402  (builds Image messages without cv_bridge)
 
 
 class DownwardCameraTF:
@@ -54,8 +54,8 @@ def ball_on_floor(x, y):
 def make_node(bgr, depth):
     logger = SimpleNamespace(info=lambda *a: None, warn=lambda *a: None,
                              error=lambda *a: None)
-    color_msg = BRIDGE.cv2_to_imgmsg(bgr, 'bgr8')
-    depth_msg = BRIDGE.cv2_to_imgmsg(depth, '16UC1')
+    color_msg = image_msg(bgr, 'bgr8')          # not cv_bridge: it fails on the robot (R3)
+    depth_msg = image_msg(depth, '16UC1')
     depth_msg.header.frame_id = 'camera_color_optical_frame'
     info = SimpleNamespace(k=[FX, 0.0, CX, 0.0, FY, CY, 0.0, 0.0, 1.0])
     return SimpleNamespace(latest_color=color_msg, latest_depth=depth_msg, depth_info=info,
@@ -90,7 +90,8 @@ def test_find_ball_on_floor():
 def test_find_ball_rejects_wrong_size_then_finds_ball():
     u, v, rad, z = ball_on_floor(-0.2, 0.15)
     bgr, depth = frames([(100, 60, rad * 4, z), (u, v, rad, z)])  # too big for its depth
-    x, y = detection.find_ball(make_node(bgr, depth))
+    # body=False: no robot under this camera (the base check would take the ball for it)
+    x, y = detection.find_ball(make_node(bgr, depth), body=False)
     assert (x, y) == pytest.approx((-0.2, 0.15), abs=0.01)
 
 
@@ -156,7 +157,9 @@ def test_excluding_the_pin_finds_the_ball_touching_it():
     shape = SimpleNamespace(height=0.381, base_diameter=0.052, diameter_at_ball_height=0.07,
                             max_diameter=0.121)
     pin = detection.pin_exclusion(px, py, shape)
-    d = detection.detect_ball(make_node(bgr, depth), exclude=[pin])
+    # body=False: this camera hangs over the ball with no robot under it (the
+    # robot-body checks would put the ball under the base)
+    d = detection.detect_ball(make_node(bgr, depth), exclude=[pin], body=False)
     assert d is not None and (d.x, d.y) == pytest.approx((0.0, 0.0), abs=0.01)
 
 
@@ -209,7 +212,7 @@ def test_measure_ball_median_and_spread(monkeypatch):
     readings = iter([(1.00, 2.00), None, (1.02, 2.00), (0.99, 2.01), (1.01, 1.99)])
     monkeypatch.setattr(detection, 'wait_for_fresh_frames', lambda node, timeout: True)
 
-    def fake_detect(node, frame, roi, exclude, quiet):
+    def fake_detect(node, frame, roi, exclude, quiet, **kw):
         r = next(readings)
         return None if r is None else detection.Detection(r[0], r[1], R, 0, 0, 1.0, 1.0, frame)
 
@@ -237,3 +240,14 @@ def test_pin_exclusion_follows_the_profile():
     assert r(0.0) == pytest.approx(0.031) and r(R) == pytest.approx(0.04)
     assert r(0.05) > 0.045            # the pin is already wider 5 cm up
     assert r(0.3) == pytest.approx(0.0655)
+
+
+def test_image_msg_round_trips_through_cv_bridge():
+    """ros_utils.image_msg (used instead of cv_bridge's cv2_to_imgmsg, which fails
+    on the robot) gives messages the robot's code (imgmsg_to_cv2) reads back."""
+    rng = np.random.default_rng(0)
+    bgr = rng.integers(0, 255, (H, W, 3), dtype=np.uint8)
+    depth = rng.integers(0, 5000, (H, W), dtype=np.uint16)
+    b = cv_bridge.CvBridge()
+    assert np.array_equal(b.imgmsg_to_cv2(image_msg(bgr, 'bgr8'), desired_encoding='bgr8'), bgr)
+    assert np.array_equal(b.imgmsg_to_cv2(image_msg(depth, '16UC1'), desired_encoding='passthrough'), depth)

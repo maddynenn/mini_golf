@@ -77,8 +77,8 @@ SwingResult = namedtuple('SwingResult', 'swung motion after')
 # (e.g. a tracker.Track), else None.
 
 
-def get_ready(node, extend_first=True):
-    """Lift to LIFT_HEIGHT and extend to ARM_EXTENSION.
+def get_ready(node, extend_first=True, extension=None):
+    """Lift to LIFT_HEIGHT and extend to extension (default ARM_EXTENSION).
 
     extend_first=True (the swing): start from the tucked pose (club high and
     inside; arm.tuck() gets there first if needed), extend the arm, turn the club
@@ -86,11 +86,13 @@ def get_ready(node, extend_first=True):
     False: right after stow the lift is low, over the basket, so it has to go up
     before the arm extends.
     """
+    extension = ARM_EXTENSION if extension is None else extension
     node.switch_to_position_mode()
     time.sleep(SETTLE_TIME)  # let the base settle after driving
     if extend_first:
-        arm.tuck(node)                                   # no moves if already tucked
-        move(node, {'wrist_extension': ARM_EXTENSION})
+        if not _tucked_but_for_extension(node):
+            arm.tuck(node)                               # no moves if already tucked
+        move(node, {'wrist_extension': extension})
         move(node, {'joint_wrist_yaw': LOWER_YAW})       # club out and back, still high
         move(node, {'joint_lift': LIFT_HEIGHT}, min_lift=SWING_MIN_LIFT)
     else:
@@ -98,6 +100,15 @@ def get_ready(node, extend_first=True):
         # only go down to the normal basket limit here.
         move(node, {'joint_lift': LIFT_HEIGHT})
         move(node, {'wrist_extension': ARM_EXTENSION})
+
+
+def _tucked_but_for_extension(node):
+    """True if the arm is tucked apart from the extension (N4 sets the extension
+    with the club tucked: no need to pull it back in first)."""
+    j = arm.joint_positions(node)
+    if j is None or 'wrist_extension' not in j:
+        return False
+    return arm.is_tucked_pose(dict(j, wrist_extension=arm.TUCK_EXTENSION))
 
 
 def backswing(node):
@@ -147,7 +158,7 @@ def follow_through(node):
 
 
 def swing(node, check=None, speed=DOWNSWING_SPEED, acceleration=DOWNSWING_ACCEL, measure=False,
-          before_downswing=None, after_downswing=None):
+          before_downswing=None, after_downswing=None, extension=None):
     """Full swing. Assumes the robot is already lined up with the ball.
 
     check: optional function called with the club lowered just before the
@@ -155,9 +166,10 @@ def swing(node, check=None, speed=DOWNSWING_SPEED, acceleration=DOWNSWING_ACCEL,
     hitting. speed / acceleration / measure: see downswing().
     before_downswing / after_downswing: optional functions (no arguments) run
     just before and just after the downswing, while the arm is still.
-    Returns a SwingResult (swung, motion, after).
+    extension: the arm extension to swing at (default ARM_EXTENSION; N4 picks one
+    to reach the ball). Returns a SwingResult (swung, motion, after).
     """
-    get_ready(node)
+    get_ready(node, extension=extension)
     backswing(node)
     if check is not None and not check():
         node.get_logger().warn('swing: called off before the downswing; raising and tucking the club')

@@ -19,7 +19,7 @@ INCH = 0.0254          # m
 # value. (The URDF's grasp center, 0.102 m above the lift, put the club 16 cm too
 # low and it hit the floor.)
 GRIPPER_TIP_ABOVE_LIFT = 0.27 - 0.330  # m (= -0.060)
-SWING_TIP_HEIGHT = 0.43        # m, gripper tip above the floor at the swing (measured: club just clears)
+SWING_TIP_HEIGHT = 0.385        # m, gripper tip above the floor at the swing (measured: club just clears)
 TUCK_MIN_TIP_HEIGHT = 0.80     # m, lowest gripper tip at which the club clears the basket when tucking
 
 # From the robot's exported URDF, with the wrist straight out (yaw 0):
@@ -32,5 +32,8 @@ GRASP_X = -0.015                      # m, gripper line, forward of base_link (a
 # The putter held in the gripper (measured by hand).
 CLUB_REACH = 24 * INCH         # m, club head out from the end of the arm (not counting the
                                # gripper), arm extended for the swing, wrist straight out
-CLUB_DROP = 16 * INCH          # m, gripper tip down to the bottom of the club head
+CLUB_DROP = 0.37               # m, gripper tip straight down to the bottom of the club head:
+                               # the new club (R2), from the swing's tip height (0.385 m) and
+                               # the ~1.5 cm gap measured under the head. (The club is ~44 cm
+                               # long but angled out; the old one dropped 16 in = 0.406 m.)
 CLUB_CLEARANCE = 1 * INCH      # m, gap left between the club head and the floor in the swing

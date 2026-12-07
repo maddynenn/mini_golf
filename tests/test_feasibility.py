@@ -1,0 +1,109 @@
+"""Tests for stance, playability and the distance-to-pin field (G2)."""
+import math
+import time
+
+import pytest
+
+fz = pytest.importorskip('mini_golf.game.feasibility')
+ob = pytest.importorskip('mini_golf.world.obstacles')
+shot = pytest.importorskip('mini_golf.game.shot')
+
+BIAS = math.radians(28)
+
+
+def room(x0=-1.0, x1=6.0, y0=-3.0, y1=3.0, boxes=(), res=0.05):
+    g = ob.ObstacleGrid.empty(((x0 + x1) / 2, (y0 + y1) / 2), size=max(x1 - x0, y1 - y0) + 0.6,
+                              resolution=res)
+    for r in range(g.height):
+        for c in range(g.width):
+            x, y = g.to_world(c, r)
+            outside = not (x0 < x < x1 and y0 < y < y1)
+            in_box = any(bx0 <= x <= bx1 and by0 <= y <= by1 for bx0, by0, bx1, by1 in boxes)
+            g.static[r, c] = outside or in_box
+    return g
+
+
+def test_open_floor_stance_and_playable():
+    g = room()
+    s = fz.stance(g, (2.5, 0.0), 0.0, bias=BIAS)
+    assert s.ok and not s.problems
+    assert s.pose[2] == pytest.approx(-BIAS)
+    p = fz.playable(g, (2.5, 0.0), bias=BIAS)
+    assert p.ok and len(p.directions) == fz.N_DIRECTIONS
+
+
+def test_a_box_in_the_swing_arc_or_at_the_staging_pose():
+    ball = (2.5, 0.0)
+    pose = shot.shot_pose_for(ball, 0.0, fz._club(0.2, None)[2], BIAS)
+    # a small box where the club head passes on the follow-through (wrist yaw 0.6):
+    # the head moves on a circle round the wrist
+    c, s = math.cos(pose[2]), math.sin(pose[2])
+    wrist, reach, _ = fz._club(0.2, None)
+    hx, hy = wrist[0] + reach * math.sin(0.6), wrist[1] - reach * math.cos(0.6)
+    bx, by = pose[0] + c * hx - s * hy, pose[1] + s * hx + c * hy
+    g = room(boxes=[(bx - 0.04, by - 0.04, bx + 0.04, by + 0.04)])
+    st = fz.stance(g, ball, 0.0, bias=BIAS)
+    assert not st.ok and any('swing arc' in p for p in st.problems)
+    staging = shot.staging_pose(pose)
+    g = room(boxes=[(staging[0] - 0.05, staging[1] - 0.05, staging[0] + 0.05, staging[1] + 0.05)])
+    st = fz.stance(g, ball, 0.0, bias=BIAS)
+    assert not st.ok and any('staging pose' in p for p in st.problems)
+
+
+def test_ball_3_cm_from_a_wall_cant_be_hit_away_from_it():
+    """The club head's toe would hit the wall on any shot angled away from it."""
+    g = room()
+    ball = (2.5, -3.0 + fz.BALL_RADIUS + 0.03)          # 3 cm off the bottom wall (y = -3)
+    p = fz.playable(g, ball, bias=BIAS)
+    away = math.pi / 2                                  # straight away from the wall
+    near_away = [d for d in p.directions if abs(math.atan2(math.sin(d - away), math.cos(d - away)))
+                 < math.radians(60)]
+    assert not near_away
+    assert len(p.directions) < fz.N_DIRECTIONS / 3
+
+
+def test_corner_pocket_is_not_playable():
+    g = room()
+    ball = (6.0 - fz.BALL_RADIUS - 0.04, 3.0 - fz.BALL_RADIUS - 0.04)
+    p = fz.playable(g, ball, bias=BIAS)
+    assert not p.ok and p.why.startswith('no direction')
+
+
+def test_ball_inside_an_obstacle():
+    g = room(boxes=[(2.0, -0.5, 3.0, 0.5)])
+    assert fz.playable(g, (2.5, 0.0)).why == 'the ball is in an obstacle'
+
+
+def test_distance_field_goes_round_a_wall():
+    # a wall from the bottom up to y = 1 at x = 2.5; the pin beyond it
+    g = room(boxes=[(2.45, -3.0, 2.55, 1.0)])
+    pin = (4.0, -1.0)
+    f = fz.distance_field(g, pin)
+    assert f.value(*pin) == pytest.approx(0.0, abs=0.1)
+    ball = (1.0, -1.0)
+    straight = math.dist(ball, pin)
+    assert f.value(*ball) > straight + 1.0              # round the end of the wall at y = 1
+    # roughly the path over the wall's end: ball -> (2.5, ~1.05) -> pin
+    via = (2.5, 1.0 + fz.BALL_RADIUS + 0.05)
+    assert f.value(*ball) == pytest.approx(math.dist(ball, via) + math.dist(via, pin) - 0.064, abs=0.25)
+    # beside the pin on its own side: about the straight distance
+    assert f.value(4.0, 0.0) == pytest.approx(1.0 - 0.064, abs=0.1)
+
+
+def test_distance_field_unreachable_is_inf():
+    pen = [(3.4, -0.6, 4.6, -0.5), (3.4, 0.5, 4.6, 0.6), (3.4, -0.6, 3.5, 0.6), (4.5, -0.6, 4.6, 0.6)]
+    g = room(boxes=pen)
+    f = fz.distance_field(g, (4.0, 0.0))
+    assert math.isinf(f.value(1.0, 0.0))
+    assert f.value(4.2, 0.0) < 0.3
+
+
+def test_fast_enough_for_planning():
+    g = room(boxes=[(2.45, -3.0, 2.55, 1.0)])
+    t = time.perf_counter()
+    fz.playable(g, (1.0, -1.0), bias=BIAS)
+    t1 = time.perf_counter()
+    big = ob.ObstacleGrid.empty((0.0, 0.0), size=20.0)            # the test room's 20 x 20 m
+    fz.distance_field(big, (3.0, 0.0))
+    t2 = time.perf_counter()
+    assert t1 - t < 2.0 and t2 - t1 < 3.0, (t1 - t, t2 - t1)

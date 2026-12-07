@@ -21,6 +21,11 @@ on the robot. Differences from the starter:
     Turn it back on (use_depth_camera:=true) only with the arm stowed and no club.
   * use_sim:=true runs against the MuJoCo simulator instead (testing only; needs
     the parcs_stretch_nav2 package from the starter repo, see sim_params()).
+  * use_map:=false is for the unmapped test room (course.yaml use_map: false):
+    no map_server or AMCL; a static identity map -> odom transform, so the map
+    frame is the odom frame (goals in odom work as they are); the global
+    costmap is a 20 x 20 m rolling window with only the lidar (and the marked
+    ball), and the WVH keepout zones are off (paths.test_room_changes).
 """
 import os
 import sys
@@ -88,10 +93,13 @@ def _sim_changes(params):
 def launch_setup(context):
     use_sim = LaunchConfiguration('use_sim').perform(context) == 'true'
     use_rviz = LaunchConfiguration('use_rviz').perform(context) == 'true'
+    use_map = LaunchConfiguration('use_map').perform(context) == 'true'
     map_file = LaunchConfiguration('map').perform(context)
     params_file = LaunchConfiguration('params_file').perform(context)
     if LaunchConfiguration('use_depth_camera').perform(context) != 'true':
         params_file = paths.without_depth_camera(params_file, 'mini_golf_nav2_')
+    if not use_map:
+        params_file = paths.for_test_room(params_file, 'mini_golf_nav2_test_room_')
 
     actions = []
     if use_sim:
@@ -107,15 +115,22 @@ def launch_setup(context):
             'mode': 'navigation', 'broadcast_odom_tf': 'True'}))
         actions.append(include('stretch_core', 'rplidar.launch.py'))
 
-    # Localization: map_server + AMCL (from the installed nav2_bringup).
-    actions.append(include('nav2_bringup', 'localization_launch.py', {
-        'map': map_file, 'params_file': params_file,
-        'use_sim_time': 'false', 'autostart': 'true'}))
+    if use_map:
+        # Localization: map_server + AMCL (from the installed nav2_bringup).
+        actions.append(include('nav2_bringup', 'localization_launch.py', {
+            'map': map_file, 'params_file': params_file,
+            'use_sim_time': 'false', 'autostart': 'true'}))
+    else:
+        # Test room: no map, no AMCL. map = odom, so the map-frame goals and
+        # costmaps are in odometry (accurate over a few metres, never jumps).
+        actions.append(Node(
+            package='tf2_ros', executable='static_transform_publisher', name='map_to_odom',
+            output='screen', arguments=['--frame-id', 'map', '--child-frame-id', 'odom']))
 
     # Navigation nodes, as in the starter's navigation_launch.py.
     remaps = [('cmd_vel', '/stretch/cmd_vel')]
     nav_nodes = list(NAV2_NODES)
-    if not use_sim:
+    if not use_sim and use_map:
         # WVH keepout zones (the costmaps' keepout_filter reads this mask).
         actions.append(Node(
             package='nav2_map_server', executable='map_server', name='keepout_mask_server',
@@ -149,6 +164,9 @@ def generate_launch_description():
         DeclareLaunchArgument('params_file', default_value=PARAMS,
                               description='Nav2 params file'),
         DeclareLaunchArgument('use_rviz', default_value='true', choices=['true', 'false']),
+        DeclareLaunchArgument('use_map', default_value='true', choices=['true', 'false'],
+                              description='false = the unmapped test room: no map or AMCL, '
+                                          'map = odom, rolling global costmap'),
         DeclareLaunchArgument('use_depth_camera', default_value='false', choices=['true', 'false'],
                               description='mark obstacles from the head depth camera too '
                                           '(only with no club in the gripper)'),

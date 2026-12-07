@@ -66,6 +66,10 @@ This starts the driver, the lidar, localization, Nav2 and RViz. **Don't also sta
 `stretch_driver.launch.py`.** Wait for `Managed nodes are active` to appear twice
 (about 10–20 s).
 
+In the test room with `test_room_driver: nav2` (`config/course.yaml`), add
+`use_map:=false`: no map or localization, and Nav2 plans in the odom frame
+([docs/navigation.md](docs/navigation.md#nav2-in-the-test-room-use_mapfalse)).
+
 If you're over SSH without the robot's screen, add `use_rviz:=false` (or
 `export DISPLAY=:1` first): if RViz can't open a window, the whole launch shuts down.
 
@@ -110,7 +114,7 @@ What happens, in order:
 1. **Startup** (about 1 min): home, stow, initial swing position, gripper out,
    claw opens 2 s and closes, arm up to the top, club rotated inside.
 2. **Find the ball**: the head sweeps through 3 tilts at each pan angle. If it finds
-   nothing, the base turns 90° and it sweeps again. Pictures of what it saw are
+   nothing, the base turns 90° and it sweeps again (up to three turns). Pictures of what it saw are
    saved to `output/debug/debug_color.png` and `debug_mask.png`.
 3. **Line up**: drives so it faces the target with the ball about 0.75 m off its
    **right** side, where the club head passes (measured: `config/club.yaml`). It goes around the ball on the way.
@@ -160,6 +164,10 @@ Without the robot:
 | `python3 ~/mini_golf/scripts/sim_run.py [--scenario S] SCRIPT [ARGS]` | Run a robot script against a simulated robot and room (camera, lidar, arm, ball); see [docs/simulator.md](docs/simulator.md) |
 | `ros2 launch ~/mini_golf/launch/plan_only.launch.py [use_rviz:=true]` | Nav2 planner only, on the WVH map |
 | `python3 ~/mini_golf/scripts/plan_path.py SX SY SYAW GX GY GYAW [--obstacle X Y R]` | Plan one path (optionally around fake obstacles) and save a picture to `output/planning/`; `--interactive` to click start, goal and obstacles in RViz |
+| `python3 ~/mini_golf/scripts/run_approach.py [--ball X Y] [--target X Y] [--check] [--show]` | Drive to the staging pose and line up precisely for a straight shot (no swing): logs every correction and the final errors; `--check` runs the pre-swing check, `--show` lowers the club to 6 cm behind the ball to measure |
+| `python3 ~/mini_golf/scripts/run_search.py --hint X Y [--last X Y] [--driver nav2] [--no-ask]` | Find the ball starting from where it should be: look there and round it, drive to a viewing spot if it's out of view, then sweep, then ask for help |
+| `python3 ~/mini_golf/scripts/run_hit_check.py --pin X Y [--rolls 5] [--no-ask]` | Roll the ball at the pin by hand; the robot tracks it and judges HIT / MISS / UNSURE (asks you if unsure), then you say what really happened and it keeps score |
+| `python3 ~/mini_golf/scripts/analyze_tracks.py [DIR ...] [--skip S] [--plot PNG]` | How jumpy the logged ball tracks are (along / across the line of sight, moving / still, by head speed) and the `tracker.HEAD_MOTION_SIGMA` they suggest; no robot needed |
 | `python3 ~/mini_golf/scripts/show_game.py [DIR]` | Summarise and draw a run's log from `output/games/` (default: the newest); `run_track.py` and `calibrate_swing.py` write these |
 | `python3 ~/mini_golf/scripts/run_planning_cases.py` | A set of planning cases with PASS/FAIL checks |
 
@@ -241,4 +249,6 @@ More detail:
 - [docs/simulator.md](docs/simulator.md): running the robot scripts against a simulated robot
 - [docs/robot_testing.md](docs/robot_testing.md): step-by-step checks on the robot
 - [PLAN.md](PLAN.md): the plan for a full autonomous game, and what's done so far
-- [R1_Testing.md](R1_Testing.md): testing the new behaviours, without and with the robot (first session checklist)
+- [R3_Testing.md](R3_Testing.md): the next robot session (R3, one hour): the most important tests in priority order, and the numbers to record
+- [R2_Testing.md](R2_Testing.md): the second robot session's guide (kept as a record; its results are in `PLAN.md` section 8)
+- [R1_Testing.md](R1_Testing.md): the first robot session's guide (kept as a record; its results are in `PLAN.md` section 8)

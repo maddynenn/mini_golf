@@ -21,11 +21,11 @@ wrist yaw) sweeps through the ball's position while low enough.
 """
 import collections
 import math
+import sys
 import threading
 import time
 from types import SimpleNamespace
 
-from cv_bridge import CvBridge
 from geometry_msgs.msg import TransformStamped
 from rclpy.node import Node
 from sensor_msgs.msg import CameraInfo, LaserScan
@@ -33,6 +33,7 @@ from sensor_msgs.msg import CameraInfo, LaserScan
 from mini_golf.devtools.sim import robot_model as rm
 from mini_golf.devtools.sim import sensors
 from mini_golf.manipulation import club
+from mini_golf.ros_utils import image_msg
 from mini_golf.robot_specs import ARM_END_OUT_AT_NO_EXTENSION, CLUB_DROP, GRIPPER_TIP_ABOVE_LIFT
 
 PHYSICS_RATE = 100.0        # Hz
@@ -48,13 +49,25 @@ TOPICS = ['/camera/color/image_raw', '/camera/aligned_depth_to_color/image_raw',
 
 
 class SimLogger:
-    """Prints like a ROS logger and remembers the last warning (prompts are warnings)."""
+    """Prints like a ROS logger and remembers the last warning (prompts are warnings).
+
+    Like rclpy's logger, it remembers every line of code that logs and raises
+    ValueError('Logger severity cannot be changed between calls.') if the same
+    line logs at a different level: the robot's logger does that, and a log
+    wrapper that sent every level through one line crashed every R3 run."""
 
     def __init__(self, name):
         self.name = name
         self.last_warn = ''
         self.lines = []
         self.hooks = []
+        self.callers = {}
+
+    def _check(self, level):
+        f = sys._getframe(2)                     # the line that called info/warn/...
+        key = (f.f_code.co_filename, f.f_lineno, f.f_lasti)
+        if self.callers.setdefault(key, level) != level:
+            raise ValueError('Logger severity cannot be changed between calls.')
 
     def _log(self, level, msg):
         line = f'[{level}] [{self.name}]: {msg}'
@@ -64,19 +77,29 @@ class SimLogger:
             hook(level, str(msg))
 
     def info(self, msg, *a, **k):
+        self._check('INFO')
         self._log('INFO', msg)
 
     def warn(self, msg, *a, **k):
+        self._check('WARN')
         self.last_warn = str(msg)
         self._log('WARN', msg)
 
-    warning = warn
+    def warning(self, msg, *a, **k):
+        self._check('WARN')
+        self.last_warn = str(msg)
+        self._log('WARN', msg)
 
     def error(self, msg, *a, **k):
+        self._check('ERROR')
         self._log('ERROR', msg)
 
+    def fatal(self, msg, *a, **k):
+        self._check('FATAL')
+        self._log('FATAL', msg)
+
     def debug(self, msg, *a, **k):
-        pass
+        self._check('DEBUG')
 
 
 class FakePublisher:
@@ -89,6 +112,12 @@ class FakePublisher:
             with w.lock:
                 w.cmd_vel = (msg.linear.x, msg.angular.z)
                 w.cmd_vel_time = time.time()
+        if self.topic == '/ball_obstacle':        # navigation/ball_obstacle.py, for the fake Nav2
+            from sensor_msgs_py import point_cloud2
+            pts = [(p[0], p[1]) for p in point_cloud2.read_points(msg, field_names=('x', 'y'))]
+            w = self.node.world
+            w.ball_mark = ((sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)),
+                           time.time()) if pts else None
         self.node.published.append((self.topic, msg))
         for cb in list(self.node.subs.get(self.topic, [])):
             cb(msg)
@@ -96,13 +125,16 @@ class FakePublisher:
 
 class FakeTF:
     """lookup_transform between the fake's frames: map = odom (the world),
-    base_link, the head links, the camera optical frames and the laser.
+    base_link, the head links, the camera optical frames, the laser, and the arm
+    links and markers the ball detector's robot-body mask uses (from the joints
+    now; the arm is still while the camera looks).
 
     Like a real TF buffer it answers for a given time: the physics loop records
     the head and base every tick (HISTORY s are kept), and a lookup with a
     non-zero time uses the state nearest to it; Time() = the latest."""
 
     HISTORY = 3.0
+    ARM_FRAMES = set(rm.arm_frames(rm.STOWED, GRIPPER_TIP_ABOVE_LIFT))
 
     def __init__(self, node):
         self.node = node
@@ -133,6 +165,10 @@ class FakeTF:
             return base
         if frame == 'laser':
             return base @ rm.LASER
+        if frame in self.ARM_FRAMES:
+            with self.node.lock:
+                joints = dict(self.node.joints)
+            return base @ rm.arm_frames(joints, GRIPPER_TIP_ABOVE_LIFT)[frame]
         head = rm.head_frames(pan, tilt)
         if frame in ('camera_depth_optical_frame', 'camera_aligned_depth_to_color_frame'):
             frame = 'camera_color_optical_frame'
@@ -181,7 +217,6 @@ class FakeHelloNode(Node):
         self.lock = threading.RLock()
         self._stop = threading.Event()
         self._rng = rm.np.random.default_rng(seed)
-        self._bridge = CvBridge()
         self._threads = [threading.Thread(target=self._physics, daemon=True),
                          threading.Thread(target=self._scans, daemon=True)]
         if camera:
@@ -311,6 +346,24 @@ class FakeHelloNode(Node):
     def stop(self):
         self._stop.set()
 
+    def body(self):
+        """The robot's arm, gripper and club for the camera picture (sensors.Body),
+        in base_link, from the joints now."""
+        with self.lock:
+            joints = dict(self.joints)
+        frames = rm.arm_frames(joints, GRIPPER_TIP_ABOVE_LIFT)
+        p = {name: tuple(m[:3, 3]) for name, m in frames.items()}
+        e, yaw = joints['wrist_extension'], joints['joint_wrist_yaw']
+        hx, hy = club.club_head_at_impact(e)
+        wx, wy = hx, -(ARM_END_OUT_AT_NO_EXTENSION + e)
+        reach = wy - hy
+        head = (wx + reach * math.sin(yaw), wy - reach * math.cos(yaw),
+                joints['joint_lift'] + GRIPPER_TIP_ABOVE_LIFT - CLUB_DROP + 0.02)
+        parts = [(p['link_lift'], p['link_arm_l0'], 0.04), (p['link_arm_l0'], p['link_wrist_yaw'], 0.04),
+                 (p['link_wrist_yaw'], p['link_grasp_center'], 0.035),
+                 (p['link_grasp_center'], head, 0.012), (head, head, 0.03)]
+        return sensors.Body(parts=parts, labels=[(p['link_aruco_inner_wrist'], sensors.LABEL_SIZE)])
+
     def club_head(self):
         """Club head (x, y) and its velocity in the world, and the club's lowest point (m)."""
         with self.lock:
@@ -357,6 +410,7 @@ class FakeHelloNode(Node):
             if bottom < 2 * sensors.BALL_RADIUS and math.hypot(*vel) > 0.05:
                 self.world.club_strike(head, vel, now)
             self.world.step(dt, now, navigating)
+            self.world.check_base_contact(now)
             self.tf2_buffer.record()
             self._deliver('/stretch/joint_states', self.joint_state)
 
@@ -393,9 +447,9 @@ class FakeHelloNode(Node):
                 cam = rm.head_frames(self.joints['joint_head_pan'],
                                      self.joints['joint_head_tilt'])['camera_color_optical_frame']
                 stamp = self.get_clock().now().to_msg()      # when the picture is "taken"
-            bgr, depth = sensors.render_camera(self.world, cam, self._rng)
-            color = self._bridge.cv2_to_imgmsg(bgr, 'bgr8')
-            dmsg = self._bridge.cv2_to_imgmsg(depth, '16UC1')
+            bgr, depth = sensors.render_camera(self.world, cam, self._rng, body=self.body())
+            color = image_msg(bgr, 'bgr8')          # not cv_bridge: it fails on the robot (R3)
+            dmsg = image_msg(depth, '16UC1')
             for m in (color, dmsg, info):
                 m.header.frame_id, m.header.stamp = 'camera_color_optical_frame', stamp
             self._deliver('/camera/color/camera_info', info)

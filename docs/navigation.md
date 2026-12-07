@@ -118,6 +118,27 @@ doesn't match the map:
 Speeds, tolerances and the distance kept from the ball are at the top of
 `odom_drive.py`. The navigation launch is still needed (driver, lidar).
 
+### Nav2 in the test room (`use_map:=false`)
+
+To plan round obstacles in the test room too, launch without the map and set
+`test_room_driver: nav2` in `config/course.yaml`:
+
+```bash
+ros2 launch ~/mini_golf/launch/mini_golf_nav.launch.py use_map:=false
+```
+
+- No `map_server`, AMCL or keepout zones. A static identity `map` -> `odom`
+  transform makes the map frame the odom frame, so positions in odom are Nav2
+  goals as they are (`go_to_goal.py X Y YAW` takes odom coordinates).
+- The global costmap is a 20 x 20 m rolling window round the robot, with only
+  the lidar and the marked ball (`paths.test_room_changes`); the local costmap
+  is as on the course.
+- No 2D Pose Estimate is needed: the robot starts at the odom origin.
+- `shot.line_up` then uses Nav2 (`course.uses_nav2()`), as on the course.
+
+Not robot-tested yet (N1 in `PLAN.md`, session R2): check `go_to_goal.py`
+plans round a box in the test room.
+
 ## Files
 
 | File | What it is |
@@ -129,6 +150,8 @@ Speeds, tolerances and the distance kept from the ball are at the top of
 | `src/mini_golf/navigation/ball_obstacle.py` | Publishes the ball on `/ball_obstacle` for the costmaps |
 | `src/mini_golf/navigation/localization.py` | The localization check |
 | `src/mini_golf/navigation/odom_drive.py` | Test mode: drive on wheel odometry, around the ball |
+| `src/mini_golf/navigation/approach.py` | The precise approach (N4): `plan_correction()` (no ROS, unit tested) picks the next small move from the ball in `base_link`; `align()` measures and moves (position-mode base moves and the arm extension) until the ball is 20 cm in front of the club head, then makes the blind 20 cm forward. Tolerances at the top |
+| `src/mini_golf/navigation/viewpoint.py` | `choose_viewpoint()`: where to stand to look for a ball that went out of sight (free for the base, reachable, 1–2.5 m away, clear line of sight on the obstacle map). No ROS, unit tested (`tests/test_viewpoint.py`); used by the search from a hint (P6 in `PLAN.md`) |
 | `scripts/go_to_goal.py` | Command line tool |
 | `scripts/check_localization.py` | Command line localization check |
 | `launch/mini_golf_nav.launch.py` | Starts everything. Based on the starter repo's navigation launch files |

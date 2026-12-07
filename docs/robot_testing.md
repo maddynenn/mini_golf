@@ -226,6 +226,14 @@ at `output/debug/debug_color.png` (what the camera saw) and
 `output/debug/debug_mask.png`: the ball should be a white blob. If it isn't found,
 see the thresholds at the top of `src/mini_golf/perception/ball_detector.py`.
 
+`output/debug/debug_body.png` is the picture with the **robot-body mask** tinted
+red: the detector ignores white pixels there (the arm, wrist, gripper, ArUco
+markers and club; `perception/robot_body.py`). With the club lowered (e.g. after
+`run_swing.py --stop-before-downswing`, or during `measure_club.py`), check that
+the red covers the arm, wrist, gripper and club, and not the floor around the
+ball. If it misses part of the robot, raise that part's radius in
+`robot_body.PARTS`; if it covers too much floor, lower it.
+
 To check accuracy relative to the robot (no localization needed), report in
 `base_link` (x forward, y left, from the middle of the base) and compare with a
 tape measure, with the ball at about 0.5, 1, 2 and 3 m:
@@ -310,6 +318,25 @@ Once the robot can line up (C.4), `run_track.py --swing [--speed S]` hits the ba
 and tracks the shot. The club stays down until the ball stops, because the head
 can't move while the arm does.
 
+### 2d. Did the ball hit the pin?
+
+Stand the pin about 2 m in front of the robot and give its position (odom: x
+forward, y left of where the robot started):
+
+```bash
+python3 ~/mini_golf/scripts/run_hit_check.py --pin 2.0 0.0 [--rolls 5] [--no-ask]
+```
+
+It finds the pin (camera and lidar), then for each roll asks you to put the ball
+about 1 m short of the pin, in view, and press Enter. When the log says
+`Tracking: roll the ball now`, roll it at the pin, just past it (about 5 cm from
+its edge) or well past it. It follows the ball, looks for it if it went out of
+sight, and logs `hit check: HIT` / `MISS` / `UNSURE` with the reason (on UNSURE it
+asks you unless `--no-ask`). Then type what really happened (`y` it touched, `n`
+it didn't). The last line is the score: `Hit check: N right, M wrong (K false
+hits), U unsure`. A false hit is the worse mistake (it ends a game early). The
+rules are at the top of `src/mini_golf/game/hit.py`.
+
 ### 3. Searching for the ball
 
 Put the ball somewhere around the robot (not straight ahead).
@@ -321,7 +348,26 @@ python3 ~/mini_golf/scripts/run_scan.py
 The head sweeps from the left, across the front and round the right side to the
 back, at three tilts. It stops
 at `scan: ball at (x, y) in map`, then logs `Ball found at ...`. If the ball isn't
-seen anywhere, the base turns 90° and the head sweeps again.
+seen anywhere, the base turns 90° and the head sweeps again, up to three times (a
+full circle).
+
+### 3a. Searching from a hint (P6)
+
+```bash
+python3 ~/mini_golf/scripts/run_search.py --hint X Y [--last X Y] [--driver nav2] [--no-ask]
+```
+
+`--hint` is where the ball should be (as the tracker's predicted rest would be);
+`--last` where it was last seen. It looks at the hint and round it (only what it can
+see from here: within 3.5 m and not behind anything the lidar has seen), then, if
+none of that was in view, drives to a viewing spot (`search: out of view from here;
+driving to (...)`) and looks again, then sweeps, then asks you to put the ball in
+view. It ends with `Found the ball at (...) (how: hint / viewpoint / sweep / help)`.
+Try: the ball near the hint (`how: hint`), the ball well away from the hint (`how:
+sweep`), and the ball behind a box taller than the camera can see over with the hint
+there (`how: viewpoint`). With odometry driving it only picks spots it can drive to
+in a straight line; with `--driver nav2` (and the launch's `use_map:=false` in the
+test room) it can go round things.
 
 ### 4. Lining up
 
@@ -338,12 +384,50 @@ Then with detection (the robot stows and searches first):
 python3 ~/mini_golf/scripts/run_line_up.py
 ```
 
-Expect `Lined up: robot at (...), 0.75 m from the ball, heading -N deg off pointing
-at the target`. The robot faces along the ball-to-target line but stands 0.75 m to the
-side of it, so the target is N degrees to its right. That's correct, not an error:
-N is about 27 with the target 1.5 m from the ball, 14 at 3 m and 7 at 6 m. Check on the floor that the robot faces the target with the ball
-~0.75 m off its right side, where the club head passes, and that it didn't touch
-the ball on the way.
+Expect `Lined up: robot at (...), 0.75 m from the ball, facing 28 deg right of the
+ball-to-target line for the swing's bias; the shot would be N deg off the target`.
+The swing sends the ball ~28 deg left of where the robot faces (measured in R1),
+so the robot faces that much right of the line from the ball to the target, with
+the ball ~0.75 m off its right side, where the club head passes. N is what's left
+after Nav2's tolerance (up to ~14 deg); the precise approach below fixes it.
+Check on the floor that it didn't touch the ball on the way.
+
+### 4a. The precise approach (N2, N4, N5)
+
+```bash
+python3 ~/mini_golf/scripts/run_approach.py [--ball X Y] [--target X Y] [--check] [--show]
+```
+
+(After R3: the arm stays tucked during the small moves (the extension is only
+chosen, and the swing or `--show` sets it), and the ball is re-measured from the
+staging pose, `Ball re-measured from staging: ...`, before lining up.)
+It first finds the pin near the target and ignores its white pixels from then on
+(`Pin at (...)`; `--no-pin` if there's none). It checks the ball with the camera
+before moving: with `--ball X Y` it takes the ball it sees nearest that spot, within
+40 cm (`Ball checked: at (...), N cm from --ball`), and stops if there's none; without
+`--ball` it stops if more than one ball-like thing is in view (`Not driving: 2
+ball-like things in view: (...), (...)`): take the others away, or say which with
+`--ball`. During the small moves it only accepts a ball close to where it should be,
+refuses a move that would bring the base near the ball, and keeps the moves within
+0.8 m of where they started. It then checks the stance on the lidar's obstacle map
+(`Stance: ok`, or `Stance: no room for the base at ...` / `an obstacle in the swing
+arc ...` and it stops: `--no-stance-check` skips it), drives to the **staging pose** 0.5 m back
+from the shot pose with the club tucked (Nav2 with the ball marked as an obstacle,
+or odometry round it: `test_room_driver` in `config/course.yaml`, or `--driver`),
+then lines up in small steps: `approach N: ball (...) in base_link, heading ... off,
+extension ...: rotate / extend / translate / sidestep ...` until the ball is 20 cm in
+front of the club head (within 1 cm) and the heading within 0.5 deg. The robot hides
+the impact spot from the camera, so the last 20 cm forward are blind (odometry):
+`approach: blind move 20.0 cm forward, odometry says ... cm`. Then `Lined up in N
+looks: ...`.
+
+- `--check`: the pre-swing check (`pre-swing check: ok`, or what's wrong). Put a box
+  in the swing arc (in front of the club, within ~0.5 m): it must refuse.
+- `--show`: lowers the club at the backswing side, then turns it slowly to 6 cm
+  behind the ball. Measure: the club face level with the middle of the ball, ~6 cm
+  behind it. Press Enter: it rises and tucks.
+- Repeat from three approach angles (put the ball at different places around the
+  robot). The R2 numbers: the final errors logged, and the tape measurements.
 
 ### 5. Swing
 
@@ -411,18 +495,23 @@ floor. Needs a few metres of open floor in front of the robot, and ideally
 python3 ~/mini_golf/scripts/calibrate_swing.py --speeds 1 1.5 2 2.5 --repeats 3
 ```
 
-For each shot the terminal asks you to place the ball where the club head hits,
-then tells you how to move it (`move it 3 cm forward, 2 cm further out`) until it
-is within 2 cm. Step back; the robot swings and follows the ball until it stops
+For each shot the terminal asks you to place the ball 20 cm in front of where the
+club head hits (the robot hides that spot from the camera), then tells you how to
+move it (`move it 3 cm forward, 2 cm further out`) until it is within 2 cm; then
+slide it straight back 20 cm and press Enter. Step back; the robot swings and follows the ball until it stops
 (the club stays down until then). Each shot logs `... m, ... deg from straight
 ahead`. Fetch the ball for the next one; type `s` at a prompt to stop early. At
-the end the fit is logged (`distance = K * speed^2 (up to ... m ...)`,
-deceleration, direction ± scatter) and `config/swing_calibration.yaml` is
+the end the fit is logged: `distance = k * speed^p (up to ... m ...)` with the
+deceleration and the direction ± scatter (R1 on carpet gave p ≈ 1), then
+`Distance by speed (used instead of the power law): ...`, the median roll at
+each speed, kept non-decreasing (R2's new club flattened above 2 rad/s, which a
+power law can't follow); and `config/swing_calibration.yaml` is
 written. Commit it, and re-run on each new floor surface. Saved shots can be
 refitted later without the robot:
 
 ```bash
 python3 ~/mini_golf/scripts/calibrate_swing.py --fit-only output/calibration/swings_<time>.csv
+python3 ~/mini_golf/scripts/calibrate_swing.py --fit-only output/calibration/swings_<time>.csv --skip 8 12   # leave out bad shots
 ```
 
 ### 6. Full shot
@@ -451,6 +540,25 @@ python3 ~/mini_golf/scripts/show_game.py
 It prints each shot (where the ball started and stopped, the speed, the
 result) and saves `game.png` in the folder. Copy `output/games/` off the robot
 after a session: it isn't in git.
+
+`run_approach.py`, `run_hit_check.py` and `run_search.py` also save, in their
+folder: `log.txt` (every log line), `trace.csv` (the robot's pose and joints, 5
+Hz, the whole run), and any error or Ctrl-C with its traceback in `game.json`.
+`run_approach.py` adds pictures of what the camera saw at the start and at every
+look (every ball-like thing marked), the obstacle map with the stance
+(`01_stance.png`), and the pre-swing check's lidar scan. Copying `output/` off
+the robot is enough to work out what happened, without the terminal.
+
+How jumpy the tracks were, and whether it follows the head's motion (the head's
+angles and speeds are logged with every tracked point):
+
+```bash
+python3 ~/mini_golf/scripts/analyze_tracks.py [output/games/<run> ...] [--skip "stroke 8"] [--plot out.png]
+```
+
+It prints the jumps along and across the camera's line of sight, moving against
+still, by head speed, and either `suggest tracker.HEAD_MOTION_SIGMA = ...` or that
+the jumps don't follow the head (then the cause is elsewhere).
 
 ## The obstacle map
 
