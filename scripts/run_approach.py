@@ -211,7 +211,14 @@ def _run(node, rec, log, given_ball, given_target, do_show, do_check, driver, bl
         rec.event('show done', joints=dict(zip(node.joint_state.name, node.joint_state.position))
                   if getattr(node, 'joint_state', None) is not None else None)
     elif swing_speed is not None:
-        result = swing.swing(node, check=preswing.make_check(node, r), speed=swing_speed,
+        def logged(pts, swing_problems):
+            # the check with the club lowered (the one that calls the swing off)
+            js = getattr(node, 'joint_state', None)
+            rec.save_json('swing_check_lidar', {'points_base_link': pts, 'problems': swing_problems,
+                                                'joints': None if js is None else
+                                                dict(zip(js.name, js.position))})
+            rec.update(swing_check_problems=swing_problems)
+        result = swing.swing(node, check=preswing.make_check(node, r, on_scan=logged), speed=swing_speed,
                              measure=True, extension=r.extension)
         log.info(f'Swing: {"swung" if result.swung else "called off by the pre-swing check"}')
         rec.update(swung=result.swung, motion=result.motion)
