@@ -251,3 +251,20 @@ def test_image_msg_round_trips_through_cv_bridge():
     b = cv_bridge.CvBridge()
     assert np.array_equal(b.imgmsg_to_cv2(image_msg(bgr, 'bgr8'), desired_encoding='bgr8'), bgr)
     assert np.array_equal(b.imgmsg_to_cv2(image_msg(depth, '16UC1'), desired_encoding='passthrough'), depth)
+
+
+def test_setup_waits_for_the_aligned_depth_to_be_discovered():
+    """R4: the topics were listed before ROS discovery found them, so a third of
+    the runs used the unaligned depth (positions 10-40 cm off)."""
+    from types import SimpleNamespace
+    calls = []
+
+    def topics():
+        calls.append(1)
+        found = [detection.COLOR_TOPIC, detection.ALIGNED_DEPTH_TOPIC] if len(calls) > 2 else []
+        return [(t, ['sensor_msgs/msg/Image']) for t in found]
+    node = SimpleNamespace(get_topic_names_and_types=topics)
+    assert detection.ALIGNED_DEPTH_TOPIC in detection._camera_topics(node, timeout=5.0, poll=0.01)
+    assert len(calls) == 3
+    gone = SimpleNamespace(get_topic_names_and_types=lambda: [])
+    assert detection._camera_topics(gone, timeout=0.05, poll=0.01) == []

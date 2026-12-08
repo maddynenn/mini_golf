@@ -106,6 +106,26 @@ def locate_pin(node, target, frame):
     return (est.x, est.y), est
 
 
+CENTRED_RADIUS = 0.25       # m round the first look's ball for the centred measurement
+
+
+def centred(node, frame, ball, exclude):
+    """The ball measured again with the head pointed at it (or ball as it was).
+    R4: a ball far off the picture's centre (20-37 deg) came out ~7 cm too close
+    and 4-10 cm to the left at 1.2-1.8 m; pointed at, within ~1 cm."""
+    from mini_golf.perception import ball_detector, head
+    head.look_at(node, (ball[0], ball[1], ball_detector.BALL_RADIUS), frame)
+    m = ball_detector.measure_ball(node, frame=frame, n=5, exclude=exclude, near=ball,
+                                   near_radius=CENTRED_RADIUS)
+    if m is None:
+        return ball
+    moved = math.dist((m.x, m.y), ball)
+    if moved > 0.02:
+        node.get_logger().info(f'Ball measured with the head on it: ({m.x:.2f}, {m.y:.2f}), '
+                               f'{moved * 100:.0f} cm from the first look')
+    return (m.x, m.y)
+
+
 def find_ball_in_view(node, frame, hint, exclude, ask=False):
     """(ball (x, y) or None, why not, the candidates seen [(x, y, count)]). With
     hint (a rough position a person gave), the ball nearest it within
@@ -297,6 +317,9 @@ def play_stroke(node, target, frame, rec, hint=None, given_ball=None, ask=True, 
     if ball is None:
         return done('not found', None, why, hint)
     learn_decoys(node, rec, cands, ball, exclude, pin)
+    first = ball
+    ball = centred(node, frame, ball, exclude)      # before planning: the first look may be off-centre
+    rec.update(ball=ball, ball_first_look=first)
 
     # 3. the shot
     number = rec.data["strokes"][-1]["number"]

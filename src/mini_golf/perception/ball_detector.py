@@ -111,6 +111,22 @@ BODY_TF_TIMEOUT = 0.05     # s per arm-frame lookup; frames TF doesn't have are 
 _bridge = CvBridge()
 
 
+DISCOVERY_TIMEOUT = 10.0    # s to wait for the camera's topics to be discovered
+
+
+def _camera_topics(node, timeout=DISCOVERY_TIMEOUT, poll=0.2):
+    """The topic names once the colour and aligned-depth topics are discovered,
+    or whatever is known after timeout. R4: asked right after the node started,
+    ROS discovery hadn't found them yet, so a third of the runs used the
+    unaligned depth image (positions 10-40 cm off) though the camera was fine."""
+    end = time.time() + timeout
+    while True:
+        topics = [name for name, _ in node.get_topic_names_and_types()]
+        if (COLOR_TOPIC in topics and ALIGNED_DEPTH_TOPIC in topics) or time.time() >= end:
+            return topics
+        time.sleep(poll)
+
+
 def setup(node, tilt_head=True):
     """Subscribe to the head camera and tilt the head down to see the floor.
     tilt_head=False leaves the head where it is (e.g. after run_look_at.py)."""
@@ -119,13 +135,18 @@ def setup(node, tilt_head=True):
     node.depth_info = None
 
     depth_topic, info_topic = DEPTH_TOPIC, DEPTH_INFO_TOPIC
-    topics = [name for name, _ in node.get_topic_names_and_types()]
+    topics = _camera_topics(node)
     if ALIGNED_DEPTH_TOPIC in topics:
         depth_topic, info_topic = ALIGNED_DEPTH_TOPIC, ALIGNED_DEPTH_INFO_TOPIC
     if COLOR_TOPIC not in topics:
         node.get_logger().error(
             f'detection: {COLOR_TOPIC} is not published. On the real robot start the '
             'camera: ros2 launch stretch_core d435i_low_resolution.launch.py')
+    elif depth_topic != ALIGNED_DEPTH_TOPIC:
+        node.get_logger().error(
+            f'detection: {ALIGNED_DEPTH_TOPIC} is not published, so depth comes from {DEPTH_TOPIC}, '
+            'which is not aligned with the colour image: ball positions will be 10-40 cm off. '
+            'Restart the camera launch (d435i_low_resolution.launch.py) and this script')
     node.get_logger().info(f'detection: depth from {depth_topic}')
 
     # The sim (and real) camera topics publish BEST_EFFORT, so subscribe with
