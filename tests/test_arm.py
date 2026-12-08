@@ -37,15 +37,13 @@ def test_safe_to_drive():
 
 # --- tucking ---
 
-def test_tuck_from_after_the_swing_raises_first_then_turns_in_through_the_front():
+def test_tuck_from_after_the_swing_raises_first_then_turns_in_in_one_rotation():
     assert arm.tuck_moves(AFTER_SWING) == [
         {'joint_lift': arm.LIFT_TOP},
-        {'joint_wrist_yaw': arm.WRIST_YAW_FRONT},
         {'joint_wrist_yaw': arm.WRIST_YAW_INSIDE}]
 
 
 def test_tuck_from_stowed_raises_extends_then_turns_in():
-    # stow's wrist yaw (3.4) is already past the front, so it goes straight to inside
     assert arm.tuck_moves(STOWED) == [
         {'joint_lift': arm.LIFT_TOP},
         {'wrist_extension': arm.TUCK_EXTENSION},
@@ -62,7 +60,7 @@ def test_tuck_with_unknown_pose_makes_every_move():
     moves = arm.tuck_moves(None)
     assert moves[0] == {'joint_lift': arm.LIFT_TOP}
     assert moves[-1] == {'joint_wrist_yaw': arm.WRIST_YAW_INSIDE}
-    assert len(moves) == 4
+    assert len(moves) == 3
 
 
 # --- startup still makes the same moves as before M2 ---
@@ -77,7 +75,6 @@ def test_startup_routine_moves_unchanged():
         {'joint_gripper_finger_left': startup.GRIPPER_OPEN},
         {'joint_gripper_finger_left': startup.GRIPPER_CLOSED},
         {'joint_lift': arm.LIFT_TOP},
-        {'joint_wrist_yaw': arm.WRIST_YAW_FRONT},
         {'joint_wrist_yaw': arm.WRIST_YAW_INSIDE}]
     assert arm.is_tucked(node)
 
@@ -249,7 +246,7 @@ def test_hand_over_club_raises_opens_closes_then_tucks(start):
     assert startup.hand_over_club(node) is True
     assert node.moves[:4] == [
         {'joint_lift': arm.LIFT_TOP},
-        {'joint_wrist_yaw': arm.WRIST_YAW_OUT},
+        {'joint_wrist_yaw': startup.HAND_OVER_WRIST_YAW},
         {'joint_gripper_finger_left': startup.GRIPPER_OPEN},
         {'joint_gripper_finger_left': startup.GRIPPER_CLOSED}]
     assert arm.is_tucked(node)

@@ -20,7 +20,7 @@ configured maximum, so measure the speed actually reached (move_and_measure).
 import math
 import time
 
-from mini_golf.robot_specs import GRIPPER_TIP_ABOVE_LIFT, TUCK_MIN_TIP_HEIGHT
+from mini_golf.robot_specs import GRIPPER_TIP_ABOVE_LIFT, MONADNOCK, TUCK_MIN_TIP_HEIGHT
 
 SETTLE_TIME = 1.0           # s, pause after each move so the arm stops shaking
 WRIST_YAW_OUT = 0.0         # rad, joint_wrist_yaw straight out from the arm, away from the robot
@@ -39,7 +39,11 @@ MIN_WRIST_PITCH = -1.57     # rad, lowest joint_wrist_pitch at the swing height 
 # robot's right side; straight out is WRIST_YAW_OUT):
 LIFT_TOP = 1.05             # m, joint_lift near the top (max ~1.10)
 WRIST_YAW_FRONT = 1.57      # rad, gripper toward the robot's front (3.4 = stow, all the way in)
-WRIST_YAW_INSIDE = WRIST_YAW_FRONT + 1.48   # rad, another ~85 deg inward (= 3.05) so the club is inside
+# On the Monadnock robot (robot_specs.MONADNOCK) the wrist doesn't turn far
+# enough inward at WRIST_YAW_INSIDE, so there the tuck turns this much further in.
+MONADNOCK_TUCK_YAW_OFFSET = math.radians(40)   # rad
+WRIST_YAW_INSIDE = (WRIST_YAW_FRONT + 1.48     # rad, another ~85 deg inward (= 3.05) so the club is inside
+                    + (MONADNOCK_TUCK_YAW_OFFSET if MONADNOCK else 0.0))   # (3.57 on Monadnock)
 TUCK_EXTENSION = 0.2        # m, wrist_extension (same as swing.ARM_EXTENSION). The arm end is
                             # then ~7 cm outside the base footprint (radius 0.27 m).
                             # TODO (robot): check whether retracting further hits the mast with
@@ -214,8 +218,11 @@ def tuck_moves(joints):
 
     joints: a joint_positions() dict, or None if unknown (then every move is
     made). Order: lift to the top first (so a low club rises before anything
-    turns), then the extension, then turn the wrist in through the front, as
-    startup has always done. Moves already within tolerance are skipped.
+    turns), then the extension, then turn the wrist in to WRIST_YAW_INSIDE in
+    one rotation. (It used to stop at WRIST_YAW_FRONT on the way; that isn't
+    needed: the wrist yaw has a limited range, so a single goal from anywhere
+    below the front still turns in through the front, never round the back.)
+    Moves already within tolerance are skipped.
     """
     def needed(name, value):
         return joints is None or name not in joints or abs(joints[name] - value) > TUCK_TOLERANCE[name]
@@ -226,9 +233,6 @@ def tuck_moves(joints):
     if needed('wrist_extension', TUCK_EXTENSION):
         moves.append({'wrist_extension': TUCK_EXTENSION})
     if needed('joint_wrist_yaw', WRIST_YAW_INSIDE):
-        yaw = None if joints is None else joints.get('joint_wrist_yaw')
-        if yaw is None or yaw < WRIST_YAW_FRONT - TUCK_TOLERANCE['joint_wrist_yaw']:
-            moves.append({'joint_wrist_yaw': WRIST_YAW_FRONT})   # through the front, not the back
         moves.append({'joint_wrist_yaw': WRIST_YAW_INSIDE})
     return moves
 
