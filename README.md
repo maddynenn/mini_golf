@@ -273,7 +273,8 @@ More detail:
 - [docs/simulator.md](docs/simulator.md): running the robot scripts against a simulated robot
 - [docs/robot_testing.md](docs/robot_testing.md): step-by-step checks on the robot
 - [PLAN.md](PLAN.md): the plan for a full autonomous game, and what's done so far
-- [R4_Testing.md](R4_Testing.md): the next robot session (R4, four hours): single strokes, then full games in the test room and on the course, and the sheet to fill in
+- [R5_Testing.md](R5_Testing.md): the next robot session (R5, one hour): full games in the test room, and the sheet to fill in
+- [R4_Testing.md](R4_Testing.md): the fourth robot session's guide (kept as a record; its results are in `PLAN.md` section 8)
 - [R3_Testing.md](R3_Testing.md): the third robot session's guide (kept as a record; its results are in `PLAN.md` section 8)
 - [R2_Testing.md](R2_Testing.md): the second robot session's guide (kept as a record; its results are in `PLAN.md` section 8)
 - [R1_Testing.md](R1_Testing.md): the first robot session's guide (kept as a record; its results are in `PLAN.md` section 8)

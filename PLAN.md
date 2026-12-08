@@ -2033,8 +2033,10 @@ taken as the truth):
 
 ### R5 and R6 (one hour each)
 
-R5: full games in the test room (`play.py`), after the R4 fixes. R6: the WVH
-course (localize, set the pin, games). The old R4 plan, for reference:
+R5: full games in the test room (`play.py`), after the R4 fixes:
+`R5_Testing.md` (four games: the open floor with a check of the new log lines,
+tape on the floor, a far pin, a box between ball and pin). R6: the WVH course
+(localize, set the pin, games). The old R4 plan, for reference:
 
 **R4 was four hours**: `R4_Testing.md` is its guide. First R3's leftovers (the
 hit check, the search), then single strokes with `run_stroke.py` (a dry run,
@@ -2318,3 +2320,4 @@ Note strokes per game and every help request, with its cause.
   scenarios `course_open`, `course_wrong_start`, `course_lost`; latched topics
   in the fake node; the map frame and the fake Nav2's goals carry AMCL's
   error. N6 tested with it. `check_localization.py` runs on a HelloNode.
+- 2026-12-08: `R5_Testing.md` (one hour, test-room games).
