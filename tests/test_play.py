@@ -38,3 +38,13 @@ def test_failed_retries_then_asks_then_gives_up():
 def test_dry_run_and_unknown_results_stop():
     assert next_step('lined up', None, 0, True).message == 'dry run'
     assert next_step('???', None, 0, True).action == 'stop'
+
+
+def test_stroke_next_hint_falls_back_to_the_planned_rest():
+    stroke = pytest.importorskip('mini_golf.game.stroke')
+    tracker = pytest.importorskip('mini_golf.perception.tracker')
+    far = tracker.Track('stopped', [(0.0, 5.0, 5.0)], (5.0, 5.0), (0.0, 0.0), (5.0, 5.0), 1.0)
+    h = stroke.next_hint(far, (1.0, 0.0), (2.4, 0.1), max_reach=2.3)
+    assert h.rest == (2.4, 0.1) and h.spread >= 0.5
+    near = far._replace(points=[(0.0, 2.0, 0.0)], last_seen=(2.0, 0.0), predicted_rest=(2.0, 0.0))
+    assert stroke.next_hint(near, (1.0, 0.0), (2.4, 0.1), max_reach=2.3).rest == (2.0, 0.0)

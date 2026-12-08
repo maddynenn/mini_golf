@@ -259,11 +259,13 @@ class GameRecord:
         def fmt(p):
             return [f'{v:.4f}' for v in p] if p is not None else ['', '', '']
 
+        from mini_golf.ros_utils import floor_pose
+
         def loop():
             while not stop.is_set():
                 row = [f'{time.time() - self.t0:.2f}']
                 try:
-                    odom = tuple(float(v) for v in node.get_robot_floor_pose_xya()[0])
+                    odom = tuple(float(v) for v in floor_pose(node)[0])
                 except Exception:
                     odom = None
                 try:

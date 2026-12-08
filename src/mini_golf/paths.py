@@ -29,6 +29,7 @@ DEBUG_DIR = os.path.join(OUTPUT_DIR, 'debug')          # camera debug images
 PLANNING_DIR = os.path.join(OUTPUT_DIR, 'planning')    # path-planning pictures
 CALIBRATION_DIR = os.path.join(OUTPUT_DIR, 'calibration')  # swing calibration data
 GAMES_DIR = os.path.join(OUTPUT_DIR, 'games')            # game logs (game/record.py)
+LOGS_DIR = os.path.join(OUTPUT_DIR, 'logs')              # every script's full log (ros_utils.QuietLogger)
 
 
 def resolve(path, output=False):

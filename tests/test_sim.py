@@ -290,3 +290,27 @@ def test_stroke_replans_when_the_pre_swing_check_finds_a_box_the_first_look_miss
     assert 'something is in the swing arc' in out and 're-plan 1 of' in out, out[-2000:]
     assert out.count('pre-swing check: ok') >= 1, out[-2000:]
     assert 'Stroke 1: FAILED' not in out and 'base touched ball' not in out, out[-2000:]
+
+
+# R4: tape and small white things on the floor, taken for the ball
+
+def test_hit_check_ignores_tape_on_the_floor():
+    code, out = sim_run('--speed', '3', '--scenario', 'hit_check_tape', 'run_hit_check.py', '--pin', '2.0',
+                        '0.0', '--rolls', '3', '--no-ask', timeout=400)
+    assert 'decoys: ignoring from now on' in out and '(0 false hits)' in out, out[-2000:]
+
+
+def test_game_with_tape_on_the_floor_never_tracks_the_tape():
+    import re
+    code, out = _game('stroke_tape', '--target', '2.5', '0.0', '--ball', '1.5', '-0.7', '--max-strokes', '2')
+    assert 'decoys: ignoring from now on (3.1' in out, out[-3000:]
+    for x, y in re.findall(r'track: \w+ after [\d.]+ s, \d+ sightings; last seen \(([-\d.]+), ([-\d.]+)\)', out):
+        assert math.dist((float(x), float(y)), (3.1, 0.5)) > 0.2, out[-2000:]
+    touched = "'pin_hit'" in _events(out)
+    assert not ('Game over: HIT' in out and not touched), out[-1500:]
+
+
+def test_the_terminal_shows_no_pose_matrices_or_head_moves():
+    code, out = _stroke('stroke_open', '--target', '2.5', '0.0', '--dry-run', speed='5')
+    assert 'robot_to_odom_mat' not in out and 'move_to_pose:' not in out and 'find_ball: blob' not in out
+    assert 'Stroke 1: LINED UP' in out, out[-1500:]

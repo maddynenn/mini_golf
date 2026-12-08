@@ -21,6 +21,7 @@ import hello_helpers.hello_misc as hm
 
 from mini_golf.navigation import base, drive_guard, goal
 from mini_golf.robot_specs import ROBOT_RADIUS
+from mini_golf.ros_utils import floor_pose
 
 AVOID_RADIUS = ROBOT_RADIUS + 0.20   # m, keep the robot's centre this far from the ball
 WAYPOINT_RADIUS = AVOID_RADIUS + 0.25  # m, how far beside the ball the detour waypoint is
@@ -86,7 +87,7 @@ def go_to(node, target, avoid=None):
 
 
 def _pose(node):
-    (x, y, a), _ = node.get_robot_floor_pose_xya()   # odom frame
+    (x, y, a), _ = floor_pose(node)   # odom frame
     return x, y, a
 
 

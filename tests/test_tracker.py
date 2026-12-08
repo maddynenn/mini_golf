@@ -194,3 +194,38 @@ def test_lost_after_jumpy_detections_predicts_the_rest_only_with_their_sigma():
                    for s in range(10))
     assert with_sigma[5] < 0.4 and with_sigma[-1] < 0.6
     assert fixed[5] > 1.0
+
+
+def test_r4_a_still_decoy_beyond_the_shots_reach_is_never_taken_for_the_ball():
+    """R4: the ball rolled out of sight; a piece of tape 3.6 m from the start stayed
+    in view, beyond where the shot could go. Without max_reach the filter restarts on it (three still detections
+    agree) and calls it stopped there; with it, the track is lost and its rest
+    stays within the shot's reach."""
+    tape = (0.5, 3.6)
+
+    def gen():
+        for t, d in frames(roll, hidden=lambda p: p[0] > 1.0):
+            yield t, (lambda roi, d=d: d(roi) or (tape[0] + 0.005, tape[1]))
+    reach = true_rest() + 0.5
+    free = tracker.run_tracker(gen(), (0.0, 0.0))
+    assert math.dist(free.predicted_rest, tape) < 0.1                 # the R4 failure
+    track = tracker.run_tracker(gen(), (0.0, 0.0), max_reach=reach)
+    assert math.dist(track.predicted_rest, tape) > 1.0
+    assert math.dist(track.predicted_rest, (0.0, 0.0)) <= reach + 1e-6
+
+
+def test_stops_at_the_robots_slow_frame_rate():
+    """R4: 2.5-3.5 detections a second; the ball at rest must still count as stopped."""
+    def slow():
+        for k in range(int(20 * 3)):
+            t = 0.5 + k / 3.0
+            p = roll(t)
+            yield t, (lambda roi, p=p: (p[0], p[1]))
+    track = tracker.run_tracker(slow(), (0.0, 0.0))
+    assert track.status == 'stopped' and track.duration < 1.5 / DECEL + 3.0
+
+
+def test_clamp_reach():
+    assert tracker.clamp_reach((3.0, 4.0), (0.0, 0.0), 2.5) == pytest.approx((1.5, 2.0))
+    assert tracker.clamp_reach((1.0, 0.0), (0.0, 0.0), 2.5) == (1.0, 0.0)
+    assert tracker.clamp_reach((9.0, 0.0), (0.0, 0.0), None) == (9.0, 0.0)

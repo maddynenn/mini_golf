@@ -133,6 +133,15 @@ prompt to stop. The last line is `Game over: HIT after N stroke(s)` (or `STOPPED
 first, instead of `give_club.py`). Everything is logged in
 `output/games/<time>_game/`.
 
+Tape or other small white things on the floor can look like the ball. If
+several are in view at the start, it lists them and asks which is the ball
+(type its number). From then on it ignores the others for the rest of the game.
+
+The terminal only shows what matters while playing (the steps, the prompts,
+warnings). The routine lines (every head and arm move, every blob the camera
+looks at) are in the run's `log.txt` and in `output/logs/<time>_<script>.log`,
+which every script writes.
+
 The robot never drives with the club out: every drive and base turn first checks
 the arm is tucked (club high and inside) or stowed, and tucks it if not.
 

@@ -34,7 +34,7 @@ from rclpy.time import Time
 from sensor_msgs.msg import LaserScan
 
 from mini_golf.navigation import drive_guard, final_approach
-from mini_golf.ros_utils import set_quaternion_yaw, wait_for, yaw_from_quaternion
+from mini_golf.ros_utils import floor_pose, set_quaternion_yaw, wait_for, yaw_from_quaternion
 
 POS_REQ = 0.05                 # m, required accuracy (relative to AMCL's estimate)
 YAW_REQ = math.radians(3)      # rad
@@ -176,7 +176,7 @@ def world_pose(node, frame):
     """Robot (x, y, yaw) in frame: 'map' (TF, see map_pose) or 'odom' (the
     driver's odometry). None if the map pose is unavailable or stale."""
     if frame == 'odom':
-        return tuple(node.get_robot_floor_pose_xya()[0])
+        return tuple(floor_pose(node)[0])
     if frame == 'map':
         return map_pose(node)
     raise ValueError(f'world_pose: unknown frame {frame!r}')

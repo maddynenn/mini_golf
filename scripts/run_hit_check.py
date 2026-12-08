@@ -29,12 +29,14 @@ import _paths  # noqa: F401  (makes mini_golf importable)
 from mini_golf.game import course, hit, record
 from mini_golf.game.help import prompt
 from mini_golf.game.record import GameRecord
+from mini_golf.game.stroke import learn_decoys
 from mini_golf.navigation import goal
-from mini_golf.perception import ball_detector, head, target_detector, tracker
+from mini_golf.perception import ball_detector, decoys, head, target_detector, tracker
 from mini_golf.ros_utils import run_node
 
 
 BALL_FROM_PIN = 1.0         # m, where the person puts the ball (towards the robot)
+BALL_AREA_RADIUS = 0.5      # m round there: the ball nearest it (other white things are ignored)
 
 
 def ball_area(robot, target, d=BALL_FROM_PIN):
@@ -67,18 +69,26 @@ def hit_check(node, pin, frame, rolls, ask):
         if prompt(node, f'Roll {k + 1} of {rolls}: put the ball ~1 m from the pin, in view of the '
                         'camera (type s to stop)') == 's':
             break
-        head.look_at(node, (*ball_area(goal.world_pose(node, frame), target), 0.0), frame)
-        m = ball_detector.measure_ball(node, frame=frame, n=5, exclude=exclude)
+        area = ball_area(goal.world_pose(node, frame), target)
+        head.look_at(node, (*area, 0.0), frame)
+        # the ball-like thing nearest where the ball was put (R4: tape elsewhere in view)
+        m = ball_detector.measure_ball(node, frame=frame, n=5, exclude=exclude, near=area,
+                                       near_radius=BALL_AREA_RADIUS)
         if m is None:
             log.warn('Ball not seen: put it where the camera can see it')
             continue
         start = (m.x, m.y)
+        # anything else ball-like in view (tape, paper: R4's false rests) is never the ball
+        learn_decoys(node, rec, ball_detector.ball_candidates(node, frame, n=3, exclude=exclude), start,
+                     exclude, target)
         head.look_at(node, (start[0], start[1], hit.BALL_RADIUS), frame)
         rec.stroke(ball=start, target=target, how='by hand')
         log.warn('Tracking: roll the ball now')
-        track = tracker.track_shot(node, start, frame, exclude, wait_for_motion=True)
+        track = tracker.track_shot(node, start, frame, exclude, wait_for_motion=True,
+                                   ignore=decoys.pin_slivers(node))
         rec.track(track)
-        j = hit.check_hit(node, track, target, shape, frame, exclude, ask=ask)
+        j = hit.check_hit(node, track, target, shape, frame, exclude, ask=ask,
+                          slivers=decoys.pin_slivers(node))
         truth = prompt(node, f'Judged {j.result.upper()} ({j.reason}). Did it really touch the pin? '
                              'Type y or n', choices=['y', 'n'])
         rec.update(status=track.status, rest=track.predicted_rest, judged=j.result,

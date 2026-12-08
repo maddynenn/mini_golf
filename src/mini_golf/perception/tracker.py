@@ -28,6 +28,20 @@ filter trusts it that much. Points are timed by their image's timestamp, not by
 when they were processed. Each accepted point also records the head's angles
 and speeds (Track.head), so robot logs can show what the jumps come from.
 
+Decoys (R4): tape or a small white object in view, once the ball was lost,
+was taken as the ball (three detections of a still thing agree with each
+other, so the filter restarted on it). So: remembered decoys are excluded from
+the detection (perception/decoys.py); with max_reach (how far the shot can
+roll, from its speed) nothing further than that from the start is accepted,
+and a predicted rest is kept within it.
+
+Starting late (R4): tracking began ~2 s after impact (the downswing counted as
+done at the end of the follow-through, then a 1 s settle), when the ball had
+rolled 0.7-1.9 m. Now the stroke starts track_shot at impact, in a thread, with
+head_ready unset: it watches with the head where aim_before_swing put it, and
+follows the ball once the downswing is over (a head goal would take over from
+the wrist's).
+
 "Lost": no detection for long enough that the ball must have stopped
 (LOST_MIN_TIME, or the predicted time to stop from its last speed plus
 LOST_MARGIN). The track then gives the last place it was seen, how fast it was
@@ -55,9 +69,10 @@ GATE = 13.8                 # Mahalanobis^2 gate (chi-square, 2 dof, 99.9%): jum
 DECEL = 0.4                 # m/s^2, rolling deceleration. Placeholder: measure in M4
 
 # --- Tracking ---
-STOP_TIME = 1.0             # s
+STOP_TIME = 1.5             # s
 STOP_DIST = 0.03            # m
-STOP_MIN_POINTS = 5
+STOP_MIN_POINTS = 3         # R4: the robot tracks at 2.5-3.5 frames/s, so 5 in 1 s never
+STOP_MIN_SPAN = 1.0         # happened (every stroke waited for TIMEOUT); 3 spread over 1 s
 MOVE_DIST = 0.05            # m from the start before "stopped" can count...
 MIN_TRACK_TIME = 3.0        # s ...or after this long
 LOST_MIN_TIME = 1.5         # s without a detection before "lost" can count
@@ -147,19 +162,33 @@ def predicted_rest(position, velocity, decel=DECEL, max_distance=MAX_PREDICT):
             speed / decel)
 
 
-def is_stopped(points, now, stop_time=STOP_TIME, stop_dist=STOP_DIST, min_points=STOP_MIN_POINTS):
+def is_stopped(points, now, stop_time=STOP_TIME, stop_dist=STOP_DIST, min_points=STOP_MIN_POINTS,
+               min_span=STOP_MIN_SPAN):
     """True if the detections [(t, x, y), ...] over the last stop_time are all
-    within stop_dist of their mean (and there are at least min_points)."""
-    recent = [(x, y) for t, x, y in points if t >= now - stop_time]
-    if len(recent) < min_points:
+    within stop_dist of their mean (and there are at least min_points, spread
+    over at least min_span seconds)."""
+    window = [(t, x, y) for t, x, y in points if t >= now - stop_time]
+    if len(window) < min_points or window[-1][0] - window[0][0] < min_span:
         return False
+    recent = [(x, y) for _, x, y in window]
     mx = sum(p[0] for p in recent) / len(recent)
     my = sum(p[1] for p in recent) / len(recent)
     return all(math.hypot(x - mx, y - my) <= stop_dist for x, y in recent)
 
 
+def clamp_reach(point, start, max_reach):
+    """point, moved towards start if it is more than max_reach from it."""
+    if max_reach is None:
+        return tuple(point)
+    d = math.dist(point, start)
+    if d <= max_reach or d < 1e-9:
+        return tuple(point)
+    f = max_reach / d
+    return (start[0] + (point[0] - start[0]) * f, start[1] + (point[1] - start[1]) * f)
+
+
 def run_tracker(frames, start, follow=None, decel=DECEL, timeout=TIMEOUT,
-                wait_for_motion=False):
+                wait_for_motion=False, max_reach=None, ignore=(), ignore_radius=0.03):
     """The tracking loop, without ROS.
 
     frames: iterator of (t, detect) per camera frame, t in s; detect(roi_center)
@@ -170,6 +199,10 @@ def run_tracker(frames, start, follow=None, decel=DECEL, timeout=TIMEOUT,
     start: the ball's (x, y) before it moved. follow(position): called with where
         to point the head. wait_for_motion: never call it stopped before it has
         moved MOVE_DIST (for hand-rolled tests that may start late).
+    max_reach: the most the ball can be from start (m; None: no limit):
+        detections further away are ignored, predicted rests kept within it.
+    ignore: places [(x, y)] where a detection is something still that isn't the
+        ball (perception/decoys.pin_slivers), within ignore_radius.
 
     The filter starts at the first detection within MAX_FIRST_DIST of start
     (by the first frame after the downswing the ball may already be well on its
@@ -192,6 +225,10 @@ def run_tracker(frames, start, follow=None, decel=DECEL, timeout=TIMEOUT,
         if p is not None and len(p) > 2:
             sigma, info = p[2], (p[3] if len(p) > 3 else None)
         accepted = False
+        if p is not None and max_reach is not None and math.dist(p[:2], start) > max_reach:
+            p = None                                     # further than this shot can roll: not the ball
+        if p is not None and any(math.dist(p[:2], q) <= ignore_radius for q in ignore):
+            p = None                                     # something still seen there before the shot
         if p is not None:
             if f is None:
                 if math.hypot(p[0] - start[0], p[1] - start[1]) <= MAX_FIRST_DIST:
@@ -230,13 +267,13 @@ def run_tracker(frames, start, follow=None, decel=DECEL, timeout=TIMEOUT,
             seen = points[-1][1:]
             rest, t_stop = predicted_rest(seen, f.velocity, decel)
             if now - last_t > max(LOST_MIN_TIME, t_stop + LOST_MARGIN):
-                return Track('lost', points, seen, f.velocity, rest, now, extra)
+                return Track('lost', points, seen, f.velocity, clamp_reach(rest, start, max_reach), now, extra)
         if now > timeout:
             break
     velocity = f.velocity if f is not None else (0.0, 0.0)
     seen = points[-1][1:] if points else tuple(start)
     rest, _ = predicted_rest(seen, velocity, decel)
-    return Track('timeout', points, seen, velocity, rest, now, extra)
+    return Track('timeout', points, seen, velocity, clamp_reach(rest, start, max_reach), now, extra)
 
 
 def _consistent(dets, step=REACQUIRE_STEP):
@@ -325,17 +362,21 @@ def camera_frames(node, timeout=TIMEOUT, poll=0.005):
 
 
 def track_shot(node, start, frame, exclude=(), follow_head=True, decel=DECEL,
-               timeout=TIMEOUT, wait_for_motion=False):
+               timeout=TIMEOUT, wait_for_motion=False, max_reach=None, head_ready=None, ignore=()):
     """Follow the ball from start ((x, y) in frame, before it moved) until it stops
-    or is lost. Needs ball_detector.setup(node). Don't call it while the arm is
-    moving (see the module docstring). Returns a Track."""
+    or is lost. Needs ball_detector.setup(node). max_reach, ignore: see run_tracker.
+    head_ready: a threading.Event; the head only follows once it is set (start
+    this at impact, in a thread, and set it when the arm has stopped: the module
+    docstring). Without it, don't call this while the arm is moving. Returns a
+    Track."""
     log = node.get_logger()
     follow = None
     if follow_head:
         def follow(p):
-            head.follow(node, (p[0], p[1], ball_detector.BALL_RADIUS), frame)
+            if head_ready is None or head_ready.is_set():
+                head.follow(node, (p[0], p[1], ball_detector.BALL_RADIUS), frame)
     frames = camera_frames(node, timeout)(frame, exclude)
-    track = run_tracker(frames, start, follow, decel, timeout, wait_for_motion)
+    track = run_tracker(frames, start, follow, decel, timeout, wait_for_motion, max_reach, ignore)
     log.info(f'track: {track.status} after {track.duration:.1f} s, {len(track.points)} sightings; '
              f'last seen ({track.last_seen[0]:.2f}, {track.last_seen[1]:.2f}), rest '
              f'({track.predicted_rest[0]:.2f}, {track.predicted_rest[1]:.2f}) in {frame}')

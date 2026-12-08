@@ -45,6 +45,13 @@ SCENARIOS = {
     # and swings from a new stance.
     'stroke_close_box': dict(ball=(1.6, -0.77), pin=(2.5, 0.4), close_boxes=[(1.91, -0.49, 0.06, 0.4)],
                              calibrated_swing=True),
+    # R4 (2026-12-07): tape and small white things on the floor, taken for the ball
+    # once the tracker lost it. Two pieces of tape in view of the shot: one past the pin,
+    # one beside the robot's path.
+    'stroke_tape': dict(ball=(1.5, -0.7), pin=(2.5, 0.0), calibrated_swing=True,
+                        decoys=[(3.1, 0.5, 0.022), (1.1, 0.35, 0.022)]),
+    'hit_check_tape': dict(ball=None, pin=(2.0, 0.0), decoys=[(1.07, 0.6, 0.022), (2.6, -0.4, 0.022)],
+                           hand_rolls=[(1.0, 0.0), (1.0, 0.115), (1.0, 0.4), (0.6, 0.0)]),
     # ...and the ball 4 cm from a wall 1.5 m to the robot's right: stuck (the 27 cm
     # putter head can't get to it from any direction)
     'stroke_stuck': dict(room=(-1.0, 4.0, -1.5, 1.5), ball=(1.2, -1.5 + 0.021 + 0.04), pin=(3.0, 0.0),

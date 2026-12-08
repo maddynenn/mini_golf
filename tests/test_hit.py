@@ -126,3 +126,43 @@ def test_stopping_just_short_of_the_pin_with_no_clear_contact_is_unsure():
     """It may have just touched it: ask rather than guess (a false hit ends the game)."""
     pts = line((1.0, 0.0), (1.89, 0.0), 15) + [(1.0, 1.89, 0.0)] * 6
     assert hit.judge(track(pts), PIN, SHAPE).result == 'unsure'
+
+
+def test_r4_false_hit_a_jump_from_beside_the_pin_to_tape_is_not_a_hit():
+    """R4's second hit check, roll 1: 4 points, the first 6 cm from the pin, then
+    a jump to tape 0.9 m away in 0.27 s. It didn't touch: not a HIT."""
+    pin = (2.016, 0.117)
+    pts = [(0.0, 1.96, 0.17), (0.27, 1.08, 0.08), (0.73, 0.95, -0.52), (1.87, 0.95, -1.17)]
+    j = hit.judge(track(pts, status='lost', velocity=(0.0, -0.5)), pin, SHAPE)
+    assert j.result != 'hit', j
+
+
+def test_smoothing_reaches_the_ends_of_the_track():
+    pts = [(0.0, 5.0, 5.0), (0.1, 1.0, 0.0), (0.2, 1.1, 0.0), (0.3, 1.2, 0.0), (0.4, 9.0, 9.0)]
+    path = hit.smooth(pts)
+    assert path[0] == (1.1, 0.0) and path[-1] == (1.2, 0.0)
+
+
+def test_a_jump_faster_than_a_ball_is_not_a_path_through_the_pin():
+    # two clean ends either side of the pin, 2 m apart in 0.1 s: a jump between two things
+    pts = line((1.0, 0.0), (1.1, 0.0), 3) + line((3.0, 0.0), (3.1, 0.0), 3, t0=0.2)
+    assert hit.closest_approach([p[1:] for p in pts], PIN, [p[0] for p in pts]) > 0.5
+    assert hit.judge(track(pts), PIN, SHAPE).result != 'hit'
+
+
+def test_one_or_two_points_by_the_pin_are_not_enough_for_a_path_hit():
+    pts = [(0.0, 1.97, 0.0), (0.07, 1.98, 0.01)]
+    assert hit.judge(track(pts, status='lost', velocity=(0.0, 0.0)), PIN, SHAPE).result != 'hit' or \
+        'path' not in hit.judge(track(pts, status='lost'), PIN, SHAPE).reason
+
+
+def test_a_track_ending_on_a_pin_sliver_is_not_a_hit():
+    """Something ball-like by the pin's base, seen before the shot: the tracker
+    'stops' there after the ball has gone past. Not a hit: unsure at most."""
+    sliver = (1.97, -0.06)
+    pts = line((1.0, -0.3), (1.6, -0.25), 8) + [(0.6 + k * 0.3, sliver[0], sliver[1]) for k in range(5)]
+    t = tracker.Track('stopped', pts, sliver, (0.0, 0.0), sliver, 2.0)
+    assert hit.judge(t, PIN, SHAPE).result == 'hit'                       # what happened without it
+    j = hit.judge(t, PIN, SHAPE, slivers=[sliver])
+    assert j.result != 'hit', j
+    assert hit.judge(t, PIN, SHAPE, found_after=sliver, slivers=[sliver]).result != 'hit'

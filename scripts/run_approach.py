@@ -65,7 +65,7 @@ from mini_golf.game.record import GameRecord
 from mini_golf.manipulation import arm, club, swing
 from mini_golf.navigation import approach, goal
 from mini_golf.perception import ball_detector, ball_search
-from mini_golf.ros_utils import run_node
+from mini_golf.ros_utils import floor_pose, run_node
 
 SHOW_GAP = 0.06             # m the club stops behind the ball with --show (N4 is within ~1 cm
                             # plus the blind move: a smaller gap could touch the ball)
@@ -161,7 +161,7 @@ def _run(node, rec, log, given_ball, given_target, do_show, do_check, driver, bl
     rec.event('staging start', pose=goal.world_pose(node, frame))
     ok, why = shot.drive_to_staging(node, ball, pose, grid)
     rec.event('staging', ok=ok, reason=why, pose=goal.world_pose(node, frame),
-              odom=tuple(node.get_robot_floor_pose_xya()[0]))
+              odom=tuple(floor_pose(node)[0]))
     if not ok:
         log.error(f'Staging failed: {why}')
         rec.finish(result='staging failed', reason=why)
