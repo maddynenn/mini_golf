@@ -271,19 +271,19 @@ Update this table as work progresses.
 | P2 | Ball detection rework (3D points, near the pin, fast mode) | Robot-tested (partly) | 2026-12-05 | Calibration placement and tracking worked with the new club (no false balls on the robot). R2 3.7 showed white things on the floor taken for the ball: `detect_balls`, `detect_ball(near=)`, `ball_candidates` added (branch `gp-approach-fixes`). R3: `debug_body.png` (club lowered): the mask covers the arm, wrist and its marker, not the floor. **Not tested:** error, spread, range, the ball touching the pin |
 | P3 | Pin detection and fusion with the set position | Robot-tested | 2026-12-03 | Always found within 3.5 m. **Not tested:** reading spread, a white box near the pin, push sensitivity (not needed: the pin doesn't move) |
 | P4 | Ball tracking after the swing | Robot-tested | 2026-12-05 | R2's 21 calibration tracks: rms 1.3 / 1.5 cm along / across (R1: 3.4 / 5.7), one jump over 10 cm (R1: 47); the jumps follow the head's speed (correlation 0.67): `HEAD_MOTION_SIGMA` 0.031 from `analyze_tracks.py`. Not measured: the stop-point error against a tape |
-| P5 | Hit judgement | Code ready | | Branch `gp-p5-hit-judgement`: `game/hit.py` (track-based, no pin-moved check), `run_hit_check.py`. Not reached in R2: R3 |
-| P6 | Ball search from a hint | Code ready | | Branch `gp-p6-search-hint`: `ball_search.find_ball_from_hint`, `run_search.py`; uses N3. Not reached in R2: R3 |
+| P5 | Hit judgement | Needs work | 2026-12-07 | R4: hit checks 6/6 right, then 3 right and **1 false hit** (a 4-point track whose first point, 6 cm from the pin, was taken as is: the running median doesn't smooth a track's ends). On strokes, the 2 HITs touched the pin or came very close (the person couldn't tell) |
+| P6 | Ball search from a hint | Needs work | 2026-12-07 | R4 (10 searches): found from the hint, and twice by driving to a viewing spot (behind the box). Every sweep that "found" it far from the hint had locked onto tape or another small white object on the floor |
 | N1 | Nav2 in the test room (no map, odom frame) | Robot-tested | 2026-12-05 | `use_map:=false`: planned round a box and reached the goal. `test_room_driver` is still `odom_drive` by default |
 | N2 | Staging pose and rough drive, tuck guard | Needs work → fixed offline | 2026-12-05 | R2: drove over the ball when `--ball` was 30 cm off (the drive was planned round the wrong spot). Fixed: the ball is checked with the camera before driving (branch `gp-approach-fixes`). Re-test in R3 |
 | N3 | Viewing-spot selection | Code ready | | Branch `gp-n3-viewpoint`: `navigation/viewpoint.py`. With P6 in R3 |
-| N4 | Precise camera-based approach | Robot-tested (lined up once) | 2026-12-07 | R3: lined up within 0.1 cm and 0.2° (6 looks), blind move 20.0 cm, pre-swing check ok; the gripper ended where the club would hit the ball. Two runs lost the ball at the last looks behind the extended arm: fixed (branch `gp-r3-fixes`: the extension is chosen, the arm stays tucked until the swing; the ball is re-measured after staging). Every R3 run then crashed in the log copy (fixed) |
-| N5 | Pre-swing check | Code ready | | Branch `gp-n2-n4-n5-approach`: `game/preswing.py` (last look, blind-move odometry, lidar in the swing arc, now out to the 27 cm putter head's toe). Not reached in R2: R3 |
+| N4 | Precise camera-based approach | Robot-tested | 2026-12-07 | R4 (18 runs): lines up within 0.3 cm and 0.3° when it gets there; the ball hidden under the tucked arm at the last looks is followed on odometry, and one ball-like thing in view is trusted when the ball isn't where expected (both added in R4). The re-measure from staging is 8–13 cm (once 41 cm) from the first look. Once stopped by the 0.8 m travel limit. Club placement: see G4 |
+| N5 | Pre-swing check | Robot-tested | 2026-12-07 | R4: called off swings for the club's own shaft (returns 16–20 cm from the wrist, 3.5–4.7 cm beside its line): `CLUB_SELF_WIDTH`, and the area now starts at the club's measured angle. Then rightly called off three strokes with a box in the swing arc (the box between ball and pin, its near side unseen at the first look); the stroke now re-plans with the lidar's view from there (`stroke.MAX_REPLANS`) |
 | N6 | Localization re-check between strokes | Not started | | Before R4 (course only); needs a fake AMCL to test offline |
 | G1 | Ball roll model (simulate a shot on the grid) | Code ready | | Branch `gp-g1-ball-model`. Tune `restitution` and check `decel` against R2/R3 logs (R1's 0.10 m/s² is doubtful) |
 | G2 | Playability, standing spot and swing arc checks, distance-to-pin field | Robot-tested (refusals) | 2026-12-05 | `game/feasibility.py`. R2: both stance refusals (a box in the swing path) were right. Now allows for the 27 cm putter head (13.5 cm either side of the ball) |
 | G3 | Shot selection (sampling and scoring) | Code ready | | Merged into `golf-planning` 2026-12-07: `game/shot_planner.py`, `scripts/plan_shot.py`. Under 1 s per plan |
-| G4 | One stroke end to end (`run_stroke.py`) | Code ready | | Merged into `golf-planning` 2026-12-07: `game/stroke.py`, `scripts/run_stroke.py`; the sim's shots now follow the calibration. Test in R4 |
-| G5 | Game loop (`play.py`) | Code ready | | Branch `gp-g5-game`: `game/play.py` (`play_game`, `next_step`), `scripts/play.py`. Localization re-check before each stroke on the course (untested: no fake AMCL). Test in R4 |
+| G4 | One stroke end to end (`run_stroke.py`) | Needs work | 2026-12-07 | R4 (14 strokes on the robot): 2 HIT, 4 MISS, 2 failed (travel limit, pre-swing check), 2 stuck (the box), 3 stopped by hand. The tracker lost the ball after the swing and locked onto tape or other small white objects: every far-off "rest" came from that. One mis-hit: the club was positioned wrongly at impact |
+| G5 | Game loop (`play.py`) | Code ready | | `game/play.py` (`play_game`, `next_step`), `scripts/play.py`. Not run in R4 (time): R5 |
 
 ---
 
@@ -1973,9 +1973,32 @@ Then single strokes with `run_stroke.py` (G4):
 
 Tune G1 (`e`, deceleration) and `OVERSHOOT` from the logs.
 
-### R4: single strokes, then full games
+### R4 results (2026-12-07, ~3.5 hours)
 
-**R4 is four hours**: `R4_Testing.md` is its guide. First R3's leftovers (the
+Single strokes only: no games, nothing on the course (time). About half the
+runs in the tarball are simulator runs on the robot's computer (no
+`HelloNode` lines in their `log.txt`); only the robot runs are counted here.
+
+| What | Result | What changed (during R4, commit `r4`) |
+|---|---|---|
+| Approach (18 runs) | Lines up within 0.3 cm and 0.3° when it gets there. First stopped where the last translate brought the ball under the tucked arm (masked); the re-measure from staging was 8–13 cm (once 41 cm) from the first look | The hidden ball is followed on odometry (`approach.predict_ball`, `ball_detector.hidden_by_body`, up to `MAX_HIDDEN_TRAVEL` 0.4 m); one ball-like thing in view is trusted when the ball isn't where expected (`ball_detector.sole_ball`, in the approach and the re-measure) |
+| Pre-swing check with the club lowered | Called off lined-up swings: lidar returns on the club's shaft (16–20 cm from the wrist, 3.5–4.7 cm beside its line) | `CLUB_SELF_WIDTH` 4 cm; the swept area starts at the club's measured angle; the planner's stance uses the same area (`feasibility.SWEEP_*`) |
+| A box between ball and pin | The first look couldn't see its near side; the pre-swing check (rightly) called off three strokes; two re-plans ended stuck | The stroke re-plans with the lidar's view from the stance (`stroke.refresh_grid`, `MAX_REPLANS` 2); sim scenario `stroke_close_box` |
+| Hit check (2 runs) | 6/6 right; then 3 right and 1 false hit (a jumpy 4-point track: its first point, 6 cm from the pin, isn't smoothed) | — |
+| Search (10 runs) | Found at the hint, and by driving to a viewing spot behind the box; the sweeps "found" tape and other small white things far from the hint | — |
+| Strokes (14) | 2 HIT (touched the pin or came very close), 4 MISS, 2 failed, 2 stuck, 3 stopped by hand. After the swing the tracker lost the ball and locked onto tape or small white objects: every far-off rest (and the 30 s timeouts) came from that | — |
+| The club at impact | One mis-hit: the club was positioned wrongly and sent the ball ~48° left of the aim | — |
+| Ctrl-C during a drive | A second exception: `base.stop_base` publishes after rclpy has shut down | — |
+
+The R4 data: branch `r4-results` (`r4_output_20261207.tgz`), merged. The sheet
+wasn't filled in.
+
+### R5 and R6 (one hour each)
+
+R5: full games in the test room (`play.py`), after the R4 fixes. R6: the WVH
+course (localize, set the pin, games). The old R4 plan, for reference:
+
+**R4 was four hours**: `R4_Testing.md` is its guide. First R3's leftovers (the
 hit check, the search), then single strokes with `run_stroke.py` (a dry run,
 the open, a lay-up, round a box with Nav2, by a wall), then games with
 `play.py`:
@@ -2211,3 +2234,8 @@ Note strokes per game and every help request, with its cause.
   - the game records each localization check;
   - `check_localization.py` and `set_target.py` log to `output/games/`;
   - the guide tees T1 and T2 into `output/sessions/`.
+- 2026-12-08: R4 results in (branch `gp-r4-results`, merging `r4-results` with
+  the fixes made during R4: the hidden ball followed on odometry, one
+  ball-like thing trusted, the pre-swing check ignoring the club's shaft, the
+  stroke re-planning when the swing arc is blocked). Two more one-hour
+  sessions: R5 (test-room games), R6 (the course).
