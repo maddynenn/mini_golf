@@ -5,7 +5,8 @@ navigation/goal.py talks to Nav2 through rclpy's ActionClient. sim_run.py
 FakeNavClient for NavigateToPose (anything else gets the real ActionClient), so
 scripts run unchanged. Like the real one:
 
-  - goals are in the map frame (the sim's map = odom = the world);
+  - goals are in the map frame (the sim's map = odom = the world, unless the
+    fake AMCL's estimate is off: then the goal is where that map frame puts it);
   - it plans round the room's walls, the boxes and the pin, and round the
     golf ball only if the game marked it (navigation/ball_obstacle.py publishes
     /ball_obstacle; the lidar can't see the ball), keeping the base
@@ -190,6 +191,9 @@ class FakeNavClient:
     def send_goal_async(self, msg, feedback_callback=None):
         p = msg.pose.pose
         goal = (p.position.x, p.position.y, yaw_from_quaternion(p.orientation))
+        # the goal is in AMCL's map frame: where that really is (fake_amcl.py)
+        from mini_golf.devtools.sim.fake_amcl import to_world
+        goal = to_world(goal, getattr(self.node.world, 'amcl_error', (0.0, 0.0, 0.0)))
         self.goals.append(goal)
         return _Future(FakeGoalHandle(self, goal), done=True)
 

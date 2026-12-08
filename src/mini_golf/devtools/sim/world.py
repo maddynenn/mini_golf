@@ -43,7 +43,8 @@ PIN_RADIUS_AT_BALL = pin_radius(BALL_RADIUS)   # where the ball touches it (~4.3
 class World:
     def __init__(self, room=(-2.0, 6.0, -3.0, 3.0), robot=(0.0, 0.0, 0.0), ball=None, pin=None,
                  boxes=(), decel=ROLL_DECEL, hand_roll=(0.8, 0.0), decoys=(), close_boxes=(),
-                 close_range=0.8):
+                 close_range=0.8, amcl_error=(0.0, 0.0, 0.0), amcl_std=(0.03, 0.03, 0.035),
+                 amcl_events=()):
         """room: (x_min, x_max, y_min, y_max) walls. robot: base (x, y, yaw).
         ball, pin: (x, y) or None. boxes: [(x, y, radius, height)] (round boxes).
         hand_roll: velocity (vx, vy in the robot's frame) the "person" rolls the
@@ -51,7 +52,10 @@ class World:
         things on the floor (paper scraps, tape) that look like a ball to the
         camera: R2's false balls. close_boxes: boxes as boxes=, but the lidar only
         sees them from within close_range of the robot (R4: the side of a box the
-        first look couldn't see, found by the pre-swing check right beside it)."""
+        first look couldn't see, found by the pre-swing check right beside it).
+        amcl_error, amcl_std, amcl_events: the fake AMCL's error (dx, dy, dyaw),
+        the uncertainty it reports, and later losses [(metres driven, error,
+        std)] (devtools/sim/fake_amcl.py; course mode only)."""
         self.lock = threading.RLock()
         self.room = room
         self.base = list(robot)
@@ -61,6 +65,10 @@ class World:
         self.close_boxes = [tuple(b) for b in close_boxes]
         self.close_range = close_range
         self.decoys = [tuple(d) for d in decoys]
+        self.amcl_error = tuple(amcl_error)
+        self.amcl_std = tuple(amcl_std)
+        self.amcl_events = [tuple(e) for e in amcl_events]
+        self.pose_estimates = 0
         self.decel = decel
         self.hand_roll = hand_roll
         self.cmd_vel = (0.0, 0.0)
@@ -193,6 +201,13 @@ class World:
                 ux, uy = (dx / d, dy / d) if d > 1e-6 else (1.0, 0.0)
                 self.ball[0], self.ball[1] = x + ux * BASE_TOUCH, y + uy * BASE_TOUCH
                 self.events.append((now, 'base touched ball'))
+
+    def set_pose_estimate(self, std=(0.03, 0.03, 0.035)):
+        """A person set the 2D Pose Estimate in RViz: AMCL knows the pose again."""
+        with self.lock:
+            self.amcl_error = (0.0, 0.0, 0.0)
+            self.amcl_std = tuple(std)
+            self.pose_estimates += 1
 
     def snapshot(self):
         with self.lock:

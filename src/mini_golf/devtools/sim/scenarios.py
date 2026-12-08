@@ -52,6 +52,14 @@ SCENARIOS = {
                         decoys=[(3.1, 0.5, 0.022), (1.1, 0.35, 0.022)]),
     'hit_check_tape': dict(ball=None, pin=(2.0, 0.0), decoys=[(1.07, 0.6, 0.022), (2.6, -0.4, 0.022)],
                            hand_rolls=[(1.0, 0.0), (1.0, 0.115), (1.0, 0.4), (0.6, 0.0)]),
+    # The real-course mode (use_map: true; the fake AMCL and map, devtools/sim/fake_amcl.py):
+    # localized; the 2D Pose Estimate set wrong at the start; AMCL losing the robot after
+    # it has driven 0.5 m (the next stroke's check finds it; the person sets the pose again).
+    'course_open': dict(ball=(1.5, -0.7), pin=(2.5, 0.0), calibrated_swing=True),
+    'course_wrong_start': dict(ball=(1.5, -0.7), pin=(2.5, 0.0), calibrated_swing=True,
+                               amcl_error=(0.8, 0.3, 0.35)),
+    'course_lost': dict(ball=(1.2, -0.5), pin=(4.5, 0.5), calibrated_swing=True,
+                        amcl_events=[(0.5, (0.6, -0.4, 0.3), (0.4, 0.4, 0.3))]),
     # ...and the ball 4 cm from a wall 1.5 m to the robot's right: stuck (the 27 cm
     # putter head can't get to it from any direction)
     'stroke_stuck': dict(room=(-1.0, 4.0, -1.5, 1.5), ball=(1.2, -1.5 + 0.021 + 0.04), pin=(3.0, 0.0),
@@ -61,6 +69,11 @@ SCENARIOS = {
     'hit_check': dict(ball=None, pin=(2.0, 0.0),
                       hand_rolls=[(1.0, 0.0), (1.0, 0.115), (1.0, 0.4), (0.6, 0.0)]),
 }
+
+
+def is_course(name):
+    """True for the scenarios that run in the real-course mode."""
+    return name.startswith('course_')
 
 
 def make(name, **overrides):

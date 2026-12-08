@@ -260,7 +260,7 @@ Update this table as work progresses.
 |---|---|---|---|---|
 | F1 | Rename hole to target; world-frame helper; pin description in config | Code ready | | Branch `gp-f1-target-rename`. Nothing new to test on the robot; `set_target.py` and `play.py` get exercised in later sessions. Pin values measured in R1 (8.6 cm at ball height) |
 | F2 | Obstacle world model (map + remembered lidar) | Robot-tested | 2026-12-03 | Test room only: walls and boxes roughly where they are. Error not measured; not yet run with the map (course) |
-| F3 | Offline game simulator | Partial | n/a | Basics done (branch `gp-f3-sim-basics`): `sim_run.py` runs the R1 scripts. Pin profile updated to R1's measurements. The arm, gripper, club and the wrist label (R1's false ball) are in the picture and the arm links in the fake TF (`gp-p2-robot-body-mask`). Fake Nav2 done (branch `gp-f3-fake-nav2`). Still to do: fake AMCL, `sim_game.py`, R1-like shots (longer, curving left) |
+| F3 | Offline game simulator | Partial | n/a | Basics done (branch `gp-f3-sim-basics`): `sim_run.py` runs the R1 scripts. Pin profile updated to R1's measurements. The arm, gripper, club and the wrist label (R1's false ball) are in the picture and the arm links in the fake TF (`gp-p2-robot-body-mask`). Fake Nav2 done (branch `gp-f3-fake-nav2`). Fake AMCL and map done (course mode, `devtools/sim/fake_amcl.py`). `sim_game.py` isn't needed (`sim_run.py ... play.py`); the shots follow R2's calibration (`use_calibrated_swing`), so R1-like shots are out of date |
 | F4 | Asking for help (log + key press) | Robot-tested | 2026-12-03 | Prompts used throughout R1's scripts; no errors |
 | F5 | Game log (per-stroke record) | Robot-tested | 2026-12-03 | Logged R1's tracks and calibration runs (`r1_output_20261203.tgz` on branch `r1-results`) |
 | M1 | Swing speed control | Robot-tested | 2026-12-05 | New club (R2): impact speed within ~2 % of the asked speed from 0.6 to 2.5 rad/s; **top speed ~2.5 rad/s** (3.0 asked gave 2.5; a higher `MAX_DOWNSWING_SPEED` not tried); the club never slips or twists. Not measured: 0.5 rad/s and the default speed |
@@ -278,7 +278,7 @@ Update this table as work progresses.
 | N3 | Viewing-spot selection | Code ready | | Branch `gp-n3-viewpoint`: `navigation/viewpoint.py`. With P6 in R3 |
 | N4 | Precise camera-based approach | Robot-tested | 2026-12-07 | R4 (18 runs): lines up within 0.3 cm and 0.3° when it gets there; the ball hidden under the tucked arm at the last looks is followed on odometry, and one ball-like thing in view is trusted when the ball isn't where expected (both added in R4). The re-measure from staging is 8–13 cm (once 41 cm) from the first look. Once stopped by the 0.8 m travel limit. Club placement: see G4 |
 | N5 | Pre-swing check | Robot-tested | 2026-12-07 | R4: called off swings for the club's own shaft (returns 16–20 cm from the wrist, 3.5–4.7 cm beside its line): `CLUB_SELF_WIDTH`, and the area now starts at the club's measured angle. Then rightly called off three strokes with a box in the swing arc (the box between ball and pin, its near side unseen at the first look); the stroke now re-plans with the lidar's view from there (`stroke.MAX_REPLANS`) |
-| N6 | Localization re-check between strokes | Not started | | Before R4 (course only); needs a fake AMCL to test offline |
+| N6 | Localization re-check between strokes | Code ready | | `game/play.py` checks before every stroke on the course and asks for the 2D Pose Estimate once if it fails. Tested in the sim with the fake AMCL (`course_lost`: lost during a drive, found before the next stroke). Robot: R6 |
 | G1 | Ball roll model (simulate a shot on the grid) | Code ready | | Branch `gp-g1-ball-model`. Tune `restitution` and check `decel` against R2/R3 logs (R1's 0.10 m/s² is doubtful) |
 | G2 | Playability, standing spot and swing arc checks, distance-to-pin field | Robot-tested (refusals) | 2026-12-05 | `game/feasibility.py`. R2: both stance refusals (a box in the swing path) were right. Now allows for the 27 cm putter head (13.5 cm either side of the ball) |
 | G3 | Shot selection (sampling and scoring) | Code ready | | Merged into `golf-planning` 2026-12-07: `game/shot_planner.py`, `scripts/plan_shot.py`. Under 1 s per plan |
@@ -1547,8 +1547,20 @@ if you change them.
 - **Build:** call `localization.check()` at the start of each stroke on the
   course. If it fails, ask for help (F4): "set 2D Pose Estimate and press
   Enter".
-- **Offline test:** F3 with a fake AMCL.
-- **Robot test:** in R4 games.
+- **Built:** `game/play.py` `_localized`: before the first stroke and every
+  later one on the course (`use_map: true`); each check is a `localization`
+  event in the record. Not localized: ask once for the 2D Pose Estimate, check
+  again, stop (`not localized`) if it still fails (or at once with `--no-ask`).
+  `check_localization.py` now runs on a HelloNode (`run_node`), like the
+  other scripts, so it works in the simulator too.
+- **Offline test** (done): the fake AMCL (`devtools/sim/fake_amcl.py`,
+  `sim_run.py --course`). `check_localization.py` passes, and fails with the
+  estimate 0.8 m off (12% of lidar points on walls). `course_wrong_start`:
+  asked, set, played. `course_lost`: lost during stroke 1's drive (that
+  stroke stops: the ball isn't where it should be), found before stroke 2
+  (16%), the pose set again, the game goes on to a hit; without a person it
+  stops `not localized`.
+- **Robot test:** R6 games on the course.
 
 ### G: Game logic
 
@@ -2301,3 +2313,8 @@ Note strokes per game and every help request, with its cause.
   depth (`ball_detector.setup` now waits for discovery); with aligned depth
   the error grows off the picture's centre, so the stroke measures the ball
   with the head on it before planning.
+- 2026-12-08: fake AMCL and map for the simulator (branch `gp-f3-fake-amcl`):
+  `devtools/sim/fake_amcl.py`, `sim_run.py --course` / `--amcl-error`, and
+  scenarios `course_open`, `course_wrong_start`, `course_lost`; latched topics
+  in the fake node; the map frame and the fake Nav2's goals carry AMCL's
+  error. N6 tested with it. `check_localization.py` runs on a HelloNode.
