@@ -118,6 +118,8 @@ class Answerer:
         elif 'place the ball' in q.lower():
             hx, hy = self.impact_point()                         # the arm's extension now
             self.place_ahead(hx, hy, _cm_in(q, 'in front') or 0.0)
+        elif 'Pose Estimate' in q:                          # game/play.py, not localized
+            w.set_pose_estimate()
         elif 'type' in q and ' y / n' in q:
             answer = 'y'
         self.answers.append((q, answer))
@@ -156,8 +158,10 @@ def _cm_in(text, words):
     return float(m.group(1)) / 100.0 if m else None
 
 
-def run(script, args, world, speed=1.0, answerer=Answerer):
-    """Run script (a path) with args against world. Returns its exit code."""
+def run(script, args, world, speed=1.0, answerer=Answerer, course_mode=False):
+    """Run script (a path) with args against world. Returns its exit code.
+    course_mode: the real-course mode (course.USE_MAP: map frame, Nav2, the
+    localization check), with the fake AMCL and map (devtools/sim/fake_amcl.py)."""
     os.environ['ROS_DOMAIN_ID'] = SIM_DOMAIN
     os.environ['ROS_LOCALHOST_ONLY'] = '1'
     import rclpy
@@ -177,6 +181,15 @@ def run(script, args, world, speed=1.0, answerer=Answerer):
     rclpy.init()
     sim_time.install(speed)
     node = FakeHelloNode(world)
+    amcl = None
+    from mini_golf.game import course
+    use_map_before = course.USE_MAP
+    if course_mode:
+        from mini_golf.devtools.sim.fake_amcl import FakeAMCL
+        course.USE_MAP = True
+        amcl = FakeAMCL(node).start()
+    else:
+        course.USE_MAP = False
 
     class SimHelloNode:
         def __new__(cls, *a, **k):
@@ -200,6 +213,9 @@ def run(script, args, world, speed=1.0, answerer=Answerer):
     except SystemExit as e:
         code = e.code if isinstance(e.code, int) else (0 if e.code is None else 1)
     finally:
+        if amcl is not None:
+            amcl.stop()
+        course.USE_MAP = use_map_before
         node.stop()
         hm.HelloNode, rclpy.shutdown, rclpy.try_shutdown, builtins.input, sys.argv = real
         sim_time.uninstall()

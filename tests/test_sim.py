@@ -314,3 +314,30 @@ def test_the_terminal_shows_no_pose_matrices_or_head_moves():
     code, out = _stroke('stroke_open', '--target', '2.5', '0.0', '--dry-run', speed='5')
     assert 'robot_to_odom_mat' not in out and 'move_to_pose:' not in out and 'find_ball: blob' not in out
     assert 'Stroke 1: LINED UP' in out, out[-1500:]
+
+
+# The real-course mode against the fake AMCL (N6)
+
+def test_check_localization_passes_and_fails_on_the_fake_amcl():
+    code, out = sim_run('--speed', '5', '--course', 'check_localization.py', timeout=200)
+    assert code == 0 and 'LOCALIZED' in out, out[-1500:]
+    code, out = sim_run('--speed', '5', '--course', '--amcl-error', '0.8', '0.3', '0.35',
+                        'check_localization.py', timeout=200)
+    assert code == 1 and 'NOT LOCALIZED' in out, out[-1500:]
+
+
+def test_n6_a_game_on_the_course_finds_amcl_lost_between_strokes():
+    """AMCL loses the robot during the first stroke's drive: the check before the
+    next stroke finds it, asks for the 2D Pose Estimate, and the game goes on."""
+    code, out = sim_run('--speed', '3', '--scenario', 'course_lost', 'play.py', '--target', '4.5', '0.5',
+                        '--max-strokes', '3', timeout=1500)
+    assert 'sim amcl: lost after' in out, out[-3000:]
+    assert 'HELP NEEDED: not localized' in out, out[-3000:]
+    assert 'Game: stroke 2:' in out and 'Traceback' not in out, out[-3000:]
+    assert 'base touched ball' not in out
+
+
+def test_n6_without_a_person_the_game_stops_when_not_localized():
+    code, out = sim_run('--speed', '3', '--scenario', 'course_lost', 'play.py', '--target', '4.5', '0.5',
+                        '--max-strokes', '3', '--no-ask', timeout=1500)
+    assert 'Game over: STOPPED' in out and '(not localized)' in out, out[-2000:]
