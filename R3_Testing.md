@@ -1,5 +1,9 @@
 # R3: one hour on the robot
 
+**Ran on 2026-12-07.** The results are in `PLAN.md` section 8 ("R3
+results"); what it didn't reach moved to `R4_Testing.md`. This file is kept as
+the record of what R3 was.
+
 R3 is short (one hour), so it only tests what matters most for R4's full
 strokes, in priority order. Everything here is built and passes the offline
 tests and the simulator; none of it has worked on the robot yet. `PLAN.md`
@@ -101,7 +105,11 @@ Expect, in order:
 4. `staging: driving to (...)`: the robot drives with the club tucked. **It must
    not touch the ball.**
 5. `approach 1, 2, ...: ball (...) in base_link, ... : rotate / extend /
-   translate ...`, then `approach: blind move 20.0 cm forward, odometry says ...`,
+   translate ...`. After the last translate the ball may be under the tucked
+   arm (masked red in `01_lookNN.png`): then `approach N: the ball is hidden by
+   the robot's body; using where odometry puts it, (...) (... cm moved since it
+   was last seen)` and the looks go on with that (fixed 2026-12-07: it used to
+   stop here with `no ball within 15 cm`). Then `approach: blind move 20.0 cm forward, odometry says ...`,
    then `Lined up in N looks: heading ..., ball ... cm along / ... cm to the side
    ..., extension E m, ...`.
 6. `pre-swing check: ok`.
@@ -110,7 +118,8 @@ Expect, in order:
    cm) and how far the face's middle is from the ball's middle sideways (expect
    under 1–2 cm). Press Enter: it rises and tucks.
 
-If it stops with `the ball isn't where it should be`, `driving there would bring
+If it stops with `the ball isn't where it should be`, `the ball is hidden by the
+robot's body and the base has moved ...`, `driving there would bring
 the base too close to the ball`, `... more than 0.8 m from where the approach
 started`, or `Not driving: ...`, write down the line: the fixes made it stop
 instead of chasing. Then go on to C.
@@ -187,6 +196,7 @@ written as it goes, so a Ctrl-C or a crash keeps everything up to then):
 | `01_lookNN.png` | (approach) the same for every look of the precise approach; each look's numbers (every candidate, the chosen ball, the expected position, the head, the correction) are `look` events in `game.json` |
 | `01_stance.png`, `obstacles.npz` | (approach) the obstacle map with the robot, the ball, the shot, pre-impact and staging poses and the target |
 | `01_preswing_lidar.json` | (approach `--check`) the lidar scan the pre-swing check used |
+| `01_swing_check_lidar.json` | (approach `--swing`) the lidar scan of the check with the club lowered, just before the downswing, its problems and the joints |
 
 ---
 

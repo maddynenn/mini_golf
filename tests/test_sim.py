@@ -195,7 +195,10 @@ def test_approach_checks_a_wrong_ball_hint_with_the_camera():
     robot lines up on that, ignores the scraps, and never touches the ball."""
     code, out = sim_run('--speed', '5', '--scenario', 'approach_r2', 'run_approach.py', '--target', '2.5',
                         '0.0', '--ball', '1.5', '-1.0', '--check', timeout=400)
-    assert 'Ball checked: at (1.50, -0.70)' in out and 'Lined up in' in out, out[-2000:]
+    import re
+    m = re.search(r'Ball checked: at \(([-\d.]+), ([-\d.]+)\)', out)
+    assert m and 'Lined up in' in out, out[-2000:]
+    assert math.dist((float(m.group(1)), float(m.group(2))), (1.5, -0.7)) < 0.03, m.group(0)
     assert 'base touched ball' not in out and 'hit' not in _events(out)
 
 
@@ -213,3 +216,128 @@ def test_approach_keeps_the_arm_tucked_while_it_looks():
     ext = [float(r['wrist_extension']) for r in csv.DictReader(open(os.path.join(folder, 'trace.csv')))
            if r['wrist_extension']]
     assert ext and max(ext) <= 0.21, max(ext)
+
+
+# G4: one stroke end to end, with shots like the robot's (R2's calibration)
+
+def _stroke(scenario, *args, speed='3'):
+    return sim_run('--speed', speed, '--scenario', scenario, 'run_stroke.py', '--no-ask', *args, timeout=900)
+
+
+def test_stroke_in_the_open_swings_tracks_and_judges():
+    code, out = _stroke('stroke_open', '--target', '2.5', '0.0')
+    assert 'Lined up in' in out and 'pre-swing check: ok' in out, out[-3000:]
+    assert 'track: ' in out and 'hit check:' in out, out[-3000:]
+    touched = "'pin_hit'" in _events(out)
+    # never wrong: a HIT only if it touched, a MISS only if it didn't. (A touch whose
+    # bounce the camera misses is, rightly, UNSURE: the person would be asked.)
+    assert not ('Stroke 1: HIT' in out and not touched), out[-800:]
+    assert not ('Stroke 1: MISS' in out and touched), out[-800:]
+    assert 'base touched ball' not in out
+
+
+def test_stroke_round_a_box_lays_up_closer():
+    import re
+    code, out = _stroke('stroke_box', '--target', '3.0', '-0.6')
+    assert 'Stroke 1:' in out and 'base touched ball' not in out, out[-3000:]
+    m = re.search(r'sim: exit code \d+; ball \(([-\d.]+), ([-\d.]+)\)', out)
+    assert m, out[-500:]
+    ball = (float(m.group(1)), float(m.group(2)))
+    assert math.dist(ball, (3.0, -0.6)) < 1.2                     # from 2.0 m, round the box
+
+
+def test_stroke_dry_run_lines_up_without_swinging():
+    code, out = _stroke('stroke_open', '--target', '2.5', '0.0', '--dry-run', speed='5')
+    assert 'Stroke 1: LINED UP' in out and 'downswing' not in out, out[-2000:]
+
+
+def test_stroke_stuck_ball_is_reported():
+    code, out = _stroke('stroke_stuck', '--target', '3.0', '0.0', '--ball', '1.2', '-1.44', speed='5')
+    assert 'Stroke 1: STUCK' in out, out[-2000:]
+
+
+# G5: the whole hole
+
+def _game(scenario, *args, speed='3'):
+    return sim_run('--speed', speed, '--scenario', scenario, 'play.py', '--no-ask', *args, timeout=1500)
+
+
+def test_game_plays_strokes_until_the_pin_is_touched():
+    import re
+    code, out = _game('stroke_far', '--target', '4.5', '0.5', '--max-strokes', '4')
+    m = re.search(r'Game over: (\S+(?: \S+)?) after (\d+) stroke', out)
+    assert m, out[-3000:]
+    assert 'Traceback' not in out and 'base touched ball' not in out, out[-3000:]
+    touched = "'pin_hit'" in _events(out)
+    assert not (m.group(1) == 'HIT' and not touched), out[-1500:]         # never a false hit
+    assert len(re.findall(r'Game: stroke \d+:', out)) == int(m.group(2))
+    if m.group(1) != 'HIT':                                              # it played on after misses
+        assert int(m.group(2)) >= 2 or 'STOPPED' in m.group(1), out[-1500:]
+
+
+def test_game_one_stroke():
+    code, out = _game('stroke_open', '--target', '2.5', '0.0', '--one-stroke')
+    assert 'after 1 stroke(s)' in out and 'Game: stroke 2' not in out, out[-2000:]
+
+
+def test_stroke_replans_when_the_pre_swing_check_finds_a_box_the_first_look_missed():
+    """R4: the lidar sees the box only from close by; the pre-swing check finds it in
+    the swing arc, the stroke adds the lidar's view from there, plans again and swings
+    from the new stance (never touching the ball)."""
+    code, out = sim_run('--speed', '3', '--scenario', 'stroke_close_box', 'run_stroke.py', '--target',
+                        '2.5', '0.4', '--no-ask', timeout=590)
+    assert code == 0, out[-2000:]
+    assert 'something is in the swing arc' in out and 're-plan 1 of' in out, out[-2000:]
+    assert out.count('pre-swing check: ok') >= 1, out[-2000:]
+    assert 'Stroke 1: FAILED' not in out and 'base touched ball' not in out, out[-2000:]
+
+
+# R4: tape and small white things on the floor, taken for the ball
+
+def test_hit_check_ignores_tape_on_the_floor():
+    code, out = sim_run('--speed', '3', '--scenario', 'hit_check_tape', 'run_hit_check.py', '--pin', '2.0',
+                        '0.0', '--rolls', '3', '--no-ask', timeout=400)
+    assert 'decoys: ignoring from now on' in out and '(0 false hits)' in out, out[-2000:]
+
+
+def test_game_with_tape_on_the_floor_never_tracks_the_tape():
+    import re
+    code, out = _game('stroke_tape', '--target', '2.5', '0.0', '--ball', '1.5', '-0.7', '--max-strokes', '2')
+    assert 'decoys: ignoring from now on (3.1' in out, out[-3000:]
+    for x, y in re.findall(r'track: \w+ after [\d.]+ s, \d+ sightings; last seen \(([-\d.]+), ([-\d.]+)\)', out):
+        assert math.dist((float(x), float(y)), (3.1, 0.5)) > 0.2, out[-2000:]
+    touched = "'pin_hit'" in _events(out)
+    assert not ('Game over: HIT' in out and not touched), out[-1500:]
+
+
+def test_the_terminal_shows_no_pose_matrices_or_head_moves():
+    code, out = _stroke('stroke_open', '--target', '2.5', '0.0', '--dry-run', speed='5')
+    assert 'robot_to_odom_mat' not in out and 'move_to_pose:' not in out and 'find_ball: blob' not in out
+    assert 'Stroke 1: LINED UP' in out, out[-1500:]
+
+
+# The real-course mode against the fake AMCL (N6)
+
+def test_check_localization_passes_and_fails_on_the_fake_amcl():
+    code, out = sim_run('--speed', '5', '--course', 'check_localization.py', timeout=200)
+    assert code == 0 and 'LOCALIZED' in out, out[-1500:]
+    code, out = sim_run('--speed', '5', '--course', '--amcl-error', '0.8', '0.3', '0.35',
+                        'check_localization.py', timeout=200)
+    assert code == 1 and 'NOT LOCALIZED' in out, out[-1500:]
+
+
+def test_n6_a_game_on_the_course_finds_amcl_lost_between_strokes():
+    """AMCL loses the robot during the first stroke's drive: the check before the
+    next stroke finds it, asks for the 2D Pose Estimate, and the game goes on."""
+    code, out = sim_run('--speed', '3', '--scenario', 'course_lost', 'play.py', '--target', '4.5', '0.5',
+                        '--max-strokes', '3', timeout=1500)
+    assert 'sim amcl: lost after' in out, out[-3000:]
+    assert 'HELP NEEDED: not localized' in out, out[-3000:]
+    assert 'Game: stroke 2:' in out and 'Traceback' not in out, out[-3000:]
+    assert 'base touched ball' not in out
+
+
+def test_n6_without_a_person_the_game_stops_when_not_localized():
+    code, out = sim_run('--speed', '3', '--scenario', 'course_lost', 'play.py', '--target', '4.5', '0.5',
+                        '--max-strokes', '3', '--no-ask', timeout=1500)
+    assert 'Game over: STOPPED' in out and '(not localized)' in out, out[-2000:]

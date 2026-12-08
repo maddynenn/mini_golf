@@ -429,6 +429,22 @@ looks: ...`.
 - Repeat from three approach angles (put the ball at different places around the
   robot). The R2 numbers: the final errors logged, and the tape measurements.
 
+### 4b. One stroke (G4)
+
+```bash
+python3 ~/mini_golf/scripts/run_stroke.py --target X Y [--ball X Y | --hint X Y] [--dry-run] [--no-ask]
+```
+
+It finds the pin (camera and lidar) and the ball (the one ball-like thing in view,
+or the nearest to `--ball`, or by searching from `--hint`), chooses the shot
+(`shot 1..5: direction, speed, P(hit), where misses end`), drives to the best
+shot's staging pose, lines up (`approach N: ...`, `Lined up in N looks: ...`),
+runs the pre-swing check, swings at the chosen speed, follows the ball and
+judges it: `Stroke 1: HIT / MISS / UNSURE / STUCK / NOT FOUND / FAILED (reason)`
+and `Result: ...; the ball is now at (...)`. `--dry-run` stops after lining up.
+Everything is logged in `output/games/<time>_stroke/` (as for `run_approach.py`,
+plus the plan's picture and the track).
+
 ### 5. Swing
 
 With the robot lined up from C.4 (clear the area around the arm):
@@ -514,17 +530,23 @@ python3 ~/mini_golf/scripts/calibrate_swing.py --fit-only output/calibration/swi
 python3 ~/mini_golf/scripts/calibrate_swing.py --fit-only output/calibration/swings_<time>.csv --skip 8 12   # leave out bad shots
 ```
 
-### 6. Full shot
+### 6. The whole hole
 
 ```bash
-python3 ~/mini_golf/scripts/play.py
+python3 ~/mini_golf/scripts/give_club.py
+python3 ~/mini_golf/scripts/play.py [--target X Y] [--ball X Y] [--one-stroke] [--max-strokes N]
 ```
 
-This runs C.1, C.3, C.4 and C.5 in a row. On the real course it first runs the
-localization check and stops with `Not localized` if it fails; in test mode it logs
-`test mode: target at (...)` instead. The last log line is `Shot done. Now at
-...`. If no ball is found it assumes the ball is 1.5 m straight ahead
-(`fallback_ball_distance` in `config/course.yaml`).
+Strokes (`run_stroke.py`, above) until the ball touches the pin. On the real
+course it first runs the localization check (and again before each stroke),
+asking for the 2D Pose Estimate in RViz once if it fails, then stops with `Not
+localized`. Between strokes it logs `Game: stroke N: RESULT, D m from the pin`;
+it asks for help if the ball is stuck or lost or two strokes fail in a row
+(type `s` to stop), and gives up after three failures. The last line is `Game
+over: HIT after N stroke(s)` (or `STOPPED` / `MAX STROKES` and why). Logged in
+`output/games/<time>_game/` (`game.json` with every stroke, `log.txt`,
+`trace.csv`, pictures). `--startup` runs the startup routine first (it opens
+the claw: only without the club in the gripper).
 
 ---
 

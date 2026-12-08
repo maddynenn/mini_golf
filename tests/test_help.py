@@ -64,3 +64,13 @@ def test_ask_for_help_tucks_the_club_first(monkeypatch):
     assert help.ask_for_help(node, 'ball stuck', input_fn=read) == ''
     assert arm.is_tucked(node) and order[-1] == 'asked' and 'move' in order
     assert ('error', 'HELP NEEDED: ball stuck') in node.logs
+
+
+def test_ask_for_help_is_noted_in_the_runs_record(tmp_path, monkeypatch):
+    record = pytest.importorskip('mini_golf.game.record')
+    monkeypatch.setattr(record, 'LAST', None)
+    node = FakeArmNode()
+    help.ask_for_help(node, 'no record yet', input_fn=answers(''))     # no record: nothing breaks
+    rec = record.GameRecord('game', base_dir=str(tmp_path), settings={})
+    assert help.ask_for_help(node, 'ball stuck', choices=['y', 's'], input_fn=answers('s')) == 's'
+    assert [(h['reason'], h['answer']) for h in record.load(rec.dir)['help']] == [('ball stuck', 's')]

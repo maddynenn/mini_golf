@@ -15,8 +15,11 @@ where the ball, pin and robot ended up. --speed runs faster than real time.
 Scenarios (devtools/sim/scenarios.py): open, club, empty, boxes, pin_touch.
 
 Nothing is sent to a real robot: the sim uses its own ROS domain and publishes
-nothing. Don't use it for check_localization.py, go_to_goal.py or play.py yet:
-there is no fake AMCL or Nav2 (F3 full).
+nothing. --course (or a course_* scenario) runs the real-course mode
+(use_map: true) against a fake AMCL and map server (devtools/sim/fake_amcl.py):
+
+    python3 scripts/sim_run.py --speed 3 --scenario course_open play.py --target 2.5 0.0 --no-ask
+    python3 scripts/sim_run.py --course --amcl-error 0.8 0.3 0.3 check_localization.py   # NOT LOCALIZED
 """
 import argparse
 import os
@@ -29,18 +32,24 @@ SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 if __name__ == '__main__':
     p = argparse.ArgumentParser(description='Run a robot script against a simulated robot.',
                                 usage='sim_run.py [options] SCRIPT [ARGS...]')
-    p.add_argument('--scenario', default='open', help='open, club, empty, boxes, pin_touch, hit_check, approach, arc_box, search_hidden, search_open, approach_r2, approach_pin')
+    p.add_argument('--scenario', default='open', help='a scenario in devtools/sim/scenarios.py (e.g. open, boxes, stroke_open, stroke_far, stroke_tape, course_open)')
     p.add_argument('--speed', type=float, default=1.0, help='times faster than real time')
     p.add_argument('--ball', nargs=2, type=float, metavar=('X', 'Y'), help='put the ball here (odom)')
     p.add_argument('--pin', nargs=2, type=float, metavar=('X', 'Y'), help='put the pin here (odom)')
+    p.add_argument('--course', action='store_true',
+                   help='the real-course mode (use_map: true): map frame, Nav2, the fake AMCL and map')
+    p.add_argument('--amcl-error', nargs=3, type=float, metavar=('DX', 'DY', 'DYAW'),
+                   help="the fake AMCL's estimate off by this (m, m, rad), as after a wrong 2D Pose Estimate")
     p.add_argument('script')
     p.add_argument('args', nargs=argparse.REMAINDER)
     a = p.parse_args()
     from mini_golf.devtools.sim import runner, scenarios
-    overrides = {k: tuple(v) for k, v in (('ball', a.ball), ('pin', a.pin)) if v is not None}
+    overrides = {k: tuple(v) for k, v in (('ball', a.ball), ('pin', a.pin), ('amcl_error', a.amcl_error))
+                 if v is not None}
     world = scenarios.make(a.scenario, **overrides)
     script = a.script if os.path.exists(a.script) else os.path.join(SCRIPTS, a.script)
-    code = runner.run(script, a.args, world, a.speed)
+    code = runner.run(script, a.args, world, a.speed,
+                      course_mode=a.course or scenarios.is_course(a.scenario))
     snap = world.snapshot()
     ball = 'none' if snap['ball'] is None else f'({snap["ball"][0]:.3f}, {snap["ball"][1]:.3f})'
     pin = 'none' if snap['pin'] is None else f'({snap["pin"][0]:.3f}, {snap["pin"][1]:.3f})'

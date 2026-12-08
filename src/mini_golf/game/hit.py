@@ -26,6 +26,13 @@ UNSURE otherwise: the caller asks the person (y/n).
 R1's tracks jump 10-40 cm between frames while the ball rolls (P4), so the
 path is smoothed first (a running median of SMOOTH points): one wild point
 next to the pin mustn't make a hit, and a false hit is the worse mistake.
+
+R4 (2026-12-07): a false hit from a 4-point track that jumped from next to the
+pin to a piece of tape 0.9 m away in 0.27 s. The median didn't smooth the
+track's first point (its window was only two points). Now every point's window
+is SMOOTH points (shifted at the ends), a stretch faster than MAX_BALL_SPEED is
+a jump (not part of the path), and "the path passed the pin" needs at least
+MIN_PATH_POINTS points.
 """
 import math
 from collections import namedtuple
@@ -36,6 +43,10 @@ SMOOTH = 3                  # points in the running median
 DEFLECT_RADIUS = 0.15       # m from the pin's axis: a sharp turn this close is a bounce off it
 DEFLECT_ANGLE = math.radians(35)
 DEFLECT_MIN_STEP = 0.04     # m, the stretches either side of a turn must be this long
+MAX_BALL_SPEED = 3.0        # m/s: a stretch of the path faster than this is a jump between
+                            # two different things, not the ball rolling
+SLIVER_RADIUS = 0.03        # m round a pin sliver (perception/decoys.py): not the ball
+MIN_PATH_POINTS = 3         # points needed before the path alone can make a hit
 LOST_NEAR = 0.15            # m from the pin's axis: vanished there = probably touching it
 MISS_DISTANCE = 0.12        # m beyond the touching distance: seen at rest this far = a miss
 
@@ -48,13 +59,16 @@ def hit_distance(shape, margin=HIT_MARGIN):
 
 
 def smooth(points, n=SMOOTH):
-    """Running median of n of the track's (t, x, y) points -> [(x, y)]."""
+    """Running median of n of the track's (t, x, y) points -> [(x, y)]. At the
+    ends the window is shifted to stay n points long (so the first and last
+    points are smoothed too)."""
     if len(points) < n:
         return [(x, y) for _, x, y in points]
     h = n // 2
     out = []
     for i in range(len(points)):
-        win = points[max(0, i - h):i + h + 1]
+        lo = min(max(0, i - h), len(points) - n)
+        win = points[lo:lo + n]
         xs = sorted(p[1] for p in win)
         ys = sorted(p[2] for p in win)
         out.append((xs[len(xs) // 2], ys[len(ys) // 2]))
@@ -68,13 +82,22 @@ def _segment_distance(a, b, p):
     return math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy)
 
 
-def closest_approach(path, target):
-    """Smallest distance (m) from target to the polyline path [(x, y)]."""
+def closest_approach(path, target, times=None, max_speed=MAX_BALL_SPEED):
+    """Smallest distance (m) from target to the polyline path [(x, y)]. With
+    times (one per point, s), stretches faster than max_speed are jumps: only
+    their end points count, not the line between them."""
     if not path:
         return math.inf
     if len(path) == 1:
         return math.dist(path[0], target)
-    return min(_segment_distance(a, b, target) for a, b in zip(path, path[1:]))
+    best = min(math.dist(p, target) for p in path)
+    for i, (a, b) in enumerate(zip(path, path[1:])):
+        if times is not None:
+            dt = times[i + 1] - times[i]
+            if dt <= 0 or math.dist(a, b) / dt > max_speed:
+                continue
+        best = min(best, _segment_distance(a, b, target))
+    return best
 
 
 def deflection_near(path, target, radius=DEFLECT_RADIUS, angle=DEFLECT_ANGLE,
@@ -107,14 +130,30 @@ def heading_towards(position, velocity, target, path=()):
     return vx * (target[0] - position[0]) + vy * (target[1] - position[1]) > 0
 
 
-def judge(track, target, shape, found_after=None):
+def judge(track, target, shape, found_after=None, slivers=()):
     """Judgement for a tracker.Track of a shot at the pin standing at target
     ((x, y), same frame), the pin's shape (course.TARGET_SHAPE), and where the
-    ball was found by a look after the track ended (found_after, or None)."""
+    ball was found by a look after the track ended (found_after, or None).
+    slivers: ball-like things seen by the pin before the shot: track points and
+    a ball found on one of them don't count."""
+    def on_sliver(p):
+        return any(math.dist(p, s) <= SLIVER_RADIUS for s in slivers)
+    if slivers:
+        kept = [p for p in track.points if not on_sliver(p[1:])]
+        if len(kept) != len(track.points) or on_sliver(track.predicted_rest):
+            # the track ended on a sliver: what is known is the last real sighting
+            last = kept[-1][1:] if kept else track.last_seen
+            stopped = track.status == 'stopped' and not on_sliver(track.predicted_rest)
+            track = track._replace(points=kept, last_seen=last,
+                                   status='stopped' if stopped else 'lost',
+                                   predicted_rest=track.predicted_rest if stopped else last,
+                                   last_velocity=(0.0, 0.0) if not stopped else track.last_velocity)
+        if found_after is not None and on_sliver(found_after):
+            found_after = None
     touch = hit_distance(shape)
     path = smooth(track.points)
-    closest = closest_approach(path, target)
-    if closest <= touch:
+    closest = closest_approach(path, target, [p[0] for p in track.points])
+    if closest <= touch and len(path) >= MIN_PATH_POINTS:
         return Judgement('hit', f'the path passed {closest * 100:.0f} cm from the pin', closest)
     turn = deflection_near(path, target)
     if turn:
@@ -160,12 +199,12 @@ def look_after(node, track, target, frame, exclude=()):
     return r.ball
 
 
-def check_hit(node, track, target, shape, frame, exclude=(), ask=True):
+def check_hit(node, track, target, shape, frame, exclude=(), ask=True, slivers=()):
     """judge() a shot, looking for the ball first if the track didn't see it stop.
     On 'unsure' (and ask), the person decides (game/help.py, y/n). Returns the
     Judgement; a person's answer has reason 'the person said ...'."""
     found = None if track.status == 'stopped' else look_after(node, track, target, frame, exclude)
-    j = judge(track, target, shape, found)
+    j = judge(track, target, shape, found, slivers)
     node.get_logger().info(f'hit check: {j.result.upper()}: {j.reason}')
     if j.result == 'unsure' and ask:
         from mini_golf.game import help

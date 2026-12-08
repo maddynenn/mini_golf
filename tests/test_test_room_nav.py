@@ -3,6 +3,8 @@ use_map:=false, and choosing the driver."""
 import importlib.util
 import os
 
+from types import SimpleNamespace
+
 import pytest
 import yaml
 
@@ -99,3 +101,12 @@ def test_launch_without_the_map_has_a_static_map_to_odom_and_no_amcl():
     assert 'localization_launch.py' not in names
     assert 'map_to_odom' in names and 'keepout_mask_server' not in names
     assert 'planner_server' in names and 'controller_server' in names
+
+
+def test_stop_base_after_ros_has_shut_down_does_not_raise():
+    base = pytest.importorskip('mini_golf.navigation.base')
+
+    def dead(msg):
+        raise RuntimeError("Failed to publish: publisher's context is invalid")
+    node = SimpleNamespace(nav_cmd_vel=SimpleNamespace(publish=dead))
+    base.stop_base(node)                                   # returns quietly

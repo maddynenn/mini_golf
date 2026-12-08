@@ -59,59 +59,22 @@ import sys
 
 import _paths  # noqa: F401  (makes mini_golf importable)
 
-from mini_golf.game import course, feasibility, preswing, shot
+from mini_golf.game import course, feasibility, preswing, shot, stroke
 from mini_golf.game.help import prompt
 from mini_golf.game.record import GameRecord
 from mini_golf.manipulation import arm, club, swing
 from mini_golf.navigation import approach, goal
-from mini_golf.perception import ball_detector, ball_search, head, target_detector
-from mini_golf.ros_utils import run_node
+from mini_golf.perception import ball_detector, ball_search
+from mini_golf.ros_utils import floor_pose, run_node
 
-VERIFY_RADIUS = 0.40        # m: with --ball, the ball must be seen this close to it
 SHOW_GAP = 0.06             # m the club stops behind the ball with --show (N4 is within ~1 cm
                             # plus the blind move: a smaller gap could touch the ball)
 SHOW_SPEED = 0.3            # rad/s turning the club towards the ball with --show
 
 
-def locate_pin(node, target, frame):
-    """The pin's (x, y) in frame, measured near the target (camera and lidar),
-    or the target itself if neither sees it."""
-    head.look_at(node, (target[0], target[1], 0.15), frame)
-    est = target_detector.measure_target(node, target, course.TARGET_SHAPE, frame, n=3)
-    node.get_logger().info(f'Pin at ({est.x:.2f}, {est.y:.2f}) in {frame} (from {est.source})')
-    return (est.x, est.y), est
-
-
-def find_ball(node, frame, hint, exclude):
-    """(ball (x, y) or None, why not, the candidates seen [(x, y, count)]).
-    hint: --ball or None."""
-    log = node.get_logger()
-    if hint is not None:
-        head.look_at(node, (hint[0], hint[1], ball_detector.BALL_RADIUS), frame)
-        cands = ball_detector.ball_candidates(node, frame, n=5, exclude=exclude)
-        near = [c for c in cands if math.hypot(c[0] - hint[0], c[1] - hint[1]) <= VERIFY_RADIUS]
-        if not near:
-            seen = ', '.join(f'({c[0]:.2f}, {c[1]:.2f})' for c in cands) or 'nothing'
-            return None, (f'no ball within {VERIFY_RADIUS * 100:.0f} cm of --ball ({hint[0]:.2f}, '
-                          f'{hint[1]:.2f}); seen: {seen}'), cands
-        c = min(near, key=lambda c: math.hypot(c[0] - hint[0], c[1] - hint[1]))
-        log.info(f'Ball checked: at ({c[0]:.2f}, {c[1]:.2f}), {math.hypot(c[0] - hint[0], c[1] - hint[1]) * 100:.0f} '
-                 'cm from --ball')
-        return (c[0], c[1]), '', cands
-    cands = ball_detector.ball_candidates(node, frame, n=5, exclude=exclude)
-    if not cands:
-        log.info('Ball not in view: searching')
-        ball_detector.FLOOR_FRAME = frame
-        if ball_search.scan_for_ball(node, exclude=exclude) is None:
-            return None, 'ball not found', []
-        cands = ball_detector.ball_candidates(node, frame, n=5, exclude=exclude)
-        if not cands:
-            return None, 'ball not confirmed after the search', []
-    if len(cands) > 1:
-        listed = ', '.join(f'({c[0]:.2f}, {c[1]:.2f})' for c in cands)
-        return None, (f'{len(cands)} ball-like things in view: {listed}. Take away the ones that '
-                      'aren\'t the ball, or say which it is with --ball X Y'), cands
-    return (cands[0][0], cands[0][1]), '', cands
+# Finding the pin and the ball, and the pictures: shared with run_stroke.py (game/stroke.py).
+locate_pin = stroke.locate_pin
+find_ball = stroke.find_ball_in_view
 
 
 def show(node, result):
@@ -141,43 +104,8 @@ def run(node, given_ball, given_target, do_show, do_check, driver, blind, swing_
                     swing_speed, stance_check, use_pin)
 
 
-REMEASURE_RADIUS = 0.30     # m: the ball re-measured after the drive must be this close to the first look
-
-
-def remeasure_ball(node, frame, ball, exclude):
-    """(the ball re-measured from where the robot is now, near ball, or None; why
-    not). After the drive to staging the ball is ~1 m away, so this is more
-    accurate than the first look (R3: ~12 cm apart); the shot is aimed from it.
-    The club is tucked first: a stowed arm (safe to drive with) hangs across the
-    camera's view of the ball."""
-    if not arm.is_tucked(node):
-        arm.tuck(node)
-    head.look_at(node, (ball[0], ball[1], ball_detector.BALL_RADIUS), frame)
-    m = ball_detector.measure_ball(node, frame=frame, n=5, exclude=exclude, near=ball,
-                                   near_radius=REMEASURE_RADIUS)
-    if m is None:
-        return None, (f'the ball isn\'t within {REMEASURE_RADIUS * 100:.0f} cm of where it was seen '
-                      f'({ball[0]:.2f}, {ball[1]:.2f}) after the drive')
-    return (m.x, m.y), ''
-
-
-def _picture(node, rec, name, frame, ball=None, candidates=(), expected=None, pin=None):
-    """Save what the camera sees now, with the ball, the other candidates, where
-    the ball was expected and the pin marked."""
-    marks = [('candidate', c[:2], f'{c[0]:.2f},{c[1]:.2f}') for c in candidates
-             if ball is None or math.hypot(c[0] - ball[0], c[1] - ball[1]) > 0.03]
-    if expected is not None:
-        marks.append(('expected', expected, 'expected'))
-    if ball is not None:
-        marks.append(('ball', ball, 'ball'))
-    if pin is not None:
-        marks.append(('pin', pin, 'pin'))
-    try:
-        img = ball_detector.annotated_picture(node, marks, frame)
-        if img is not None:
-            rec.image(name, img)
-    except Exception as e:                       # a picture must never stop the run
-        node.get_logger().warn(f'log: no picture {name} ({e})')
+_picture = stroke.picture
+remeasure_ball = stroke.remeasure_ball      # after the drive: R3's first look was ~12 cm off
 
 
 def _run(node, rec, log, given_ball, given_target, do_show, do_check, driver, blind, swing_speed,
@@ -233,7 +161,7 @@ def _run(node, rec, log, given_ball, given_target, do_show, do_check, driver, bl
     rec.event('staging start', pose=goal.world_pose(node, frame))
     ok, why = shot.drive_to_staging(node, ball, pose, grid)
     rec.event('staging', ok=ok, reason=why, pose=goal.world_pose(node, frame),
-              odom=tuple(node.get_robot_floor_pose_xya()[0]))
+              odom=tuple(floor_pose(node)[0]))
     if not ok:
         log.error(f'Staging failed: {why}')
         rec.finish(result='staging failed', reason=why)
@@ -256,13 +184,8 @@ def _run(node, rec, log, given_ball, given_target, do_show, do_check, driver, bl
              f'first look; shot heading {math.degrees(pose[2]):.1f} deg (was {math.degrees(pose_was[2]):.1f})')
     rec.update(shot_pose_close=pose)
 
-    def on_look(step, base_excl):
-        rec.event('look', **step)
-        pin_base = (base_excl[0].x, base_excl[0].y) if base_excl else None
-        _picture(node, rec, f'look{step["look"]:02d}', 'base_link', ball=step['ball'],
-                 candidates=step.get('candidates', ()), expected=step['expected'], pin=pin_base)
-
-    r = approach.align(node, pose[2], frame, ball, blind=blind, exclude=exclude, on_look=on_look)
+    r = approach.align(node, pose[2], frame, ball, blind=blind, exclude=exclude,
+                       on_look=stroke.look_logger(node, rec))
     rec.update(align=r._asdict(), robot=goal.world_pose(node, frame))
     if not r.ok:
         log.error(f'NOT lined up: {r.reason}')
@@ -288,7 +211,14 @@ def _run(node, rec, log, given_ball, given_target, do_show, do_check, driver, bl
         rec.event('show done', joints=dict(zip(node.joint_state.name, node.joint_state.position))
                   if getattr(node, 'joint_state', None) is not None else None)
     elif swing_speed is not None:
-        result = swing.swing(node, check=preswing.make_check(node, r), speed=swing_speed,
+        def logged(pts, swing_problems):
+            # the check with the club lowered (the one that calls the swing off)
+            js = getattr(node, 'joint_state', None)
+            rec.save_json('swing_check_lidar', {'points_base_link': pts, 'problems': swing_problems,
+                                                'joints': None if js is None else
+                                                dict(zip(js.name, js.position))})
+            rec.update(swing_check_problems=swing_problems)
+        result = swing.swing(node, check=preswing.make_check(node, r, on_scan=logged), speed=swing_speed,
                              measure=True, extension=r.extension)
         log.info(f'Swing: {"swung" if result.swung else "called off by the pre-swing check"}')
         rec.update(swung=result.swung, motion=result.motion)

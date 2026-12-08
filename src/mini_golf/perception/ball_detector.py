@@ -111,6 +111,22 @@ BODY_TF_TIMEOUT = 0.05     # s per arm-frame lookup; frames TF doesn't have are 
 _bridge = CvBridge()
 
 
+DISCOVERY_TIMEOUT = 10.0    # s to wait for the camera's topics to be discovered
+
+
+def _camera_topics(node, timeout=DISCOVERY_TIMEOUT, poll=0.2):
+    """The topic names once the colour and aligned-depth topics are discovered,
+    or whatever is known after timeout. R4: asked right after the node started,
+    ROS discovery hadn't found them yet, so a third of the runs used the
+    unaligned depth image (positions 10-40 cm off) though the camera was fine."""
+    end = time.time() + timeout
+    while True:
+        topics = [name for name, _ in node.get_topic_names_and_types()]
+        if (COLOR_TOPIC in topics and ALIGNED_DEPTH_TOPIC in topics) or time.time() >= end:
+            return topics
+        time.sleep(poll)
+
+
 def setup(node, tilt_head=True):
     """Subscribe to the head camera and tilt the head down to see the floor.
     tilt_head=False leaves the head where it is (e.g. after run_look_at.py)."""
@@ -119,13 +135,18 @@ def setup(node, tilt_head=True):
     node.depth_info = None
 
     depth_topic, info_topic = DEPTH_TOPIC, DEPTH_INFO_TOPIC
-    topics = [name for name, _ in node.get_topic_names_and_types()]
+    topics = _camera_topics(node)
     if ALIGNED_DEPTH_TOPIC in topics:
         depth_topic, info_topic = ALIGNED_DEPTH_TOPIC, ALIGNED_DEPTH_INFO_TOPIC
     if COLOR_TOPIC not in topics:
         node.get_logger().error(
             f'detection: {COLOR_TOPIC} is not published. On the real robot start the '
             'camera: ros2 launch stretch_core d435i_low_resolution.launch.py')
+    elif depth_topic != ALIGNED_DEPTH_TOPIC:
+        node.get_logger().error(
+            f'detection: {ALIGNED_DEPTH_TOPIC} is not published, so depth comes from {DEPTH_TOPIC}, '
+            'which is not aligned with the colour image: ball positions will be 10-40 cm off. '
+            'Restart the camera launch (d435i_low_resolution.launch.py) and this script')
     node.get_logger().info(f'detection: depth from {depth_topic}')
 
     # The sim (and real) camera topics publish BEST_EFFORT, so subscribe with
@@ -357,6 +378,42 @@ def project(node, point, frame):
     return (du / sx, dv / sy)
 
 
+HIDDEN_FRACTION = 0.25      # hidden_by_body: this much of the ball's disc under the mask
+                            # (the mask's margin clips a ball at its edge, and a clipped
+                            # blob fails the size and roundness checks)
+
+
+def hidden_by_body(node, point, frame):
+    """True if a ball at point ((x, y) on the floor, in frame) would be hidden by
+    the robot-body mask in the latest frame: at least HIDDEN_FRACTION of the
+    ball's disc in the picture is masked. False if it isn't, or if there is no
+    camera data, TF or mask to tell (or the point is out of the picture)."""
+    depth_msg, info, color = node.latest_depth, node.depth_info, node.latest_color
+    if depth_msg is None or info is None or color is None:
+        return False
+    tf = lookup(node, depth_msg.header.frame_id, frame)
+    if tf is None:
+        return False
+    x, y, z = (transform_matrix(tf) @ np.array([point[0], point[1], BALL_RADIUS, 1.0]))[:3]
+    if z <= 0.05:
+        return False
+    sx = depth_msg.width / color.width if color.width else 1.0
+    sy = depth_msg.height / color.height if color.height else 1.0
+    fx, fy, cx, cy = info.k[0], info.k[4], info.k[2], info.k[5]
+    u, v = (fx * x / z + cx) / sx, (fy * y / z + cy) / sy       # colour-image pixel
+    w, h = color.width, color.height
+    if not (0 <= u < w and 0 <= v < h):
+        return False
+    mask = robot_body_mask(node, depth_msg.header.frame_id, depth_msg.header.stamp, info, sx, sy, w, h)
+    if mask is None:
+        return False
+    r = max(1.0, fx * BALL_RADIUS / z / sx)                      # ball radius, colour pixels
+    disc = np.zeros_like(mask)
+    cv2.circle(disc, (int(round(u)), int(round(v))), int(math.ceil(r)), 255, -1)
+    inside = disc > 0
+    return float(np.count_nonzero(mask[inside] > 0)) / max(1, np.count_nonzero(inside)) >= HIDDEN_FRACTION
+
+
 BallMeasurement = namedtuple('BallMeasurement', 'x y spread count')
 # x, y: median of the detections (m). spread: the largest distance of any
 # detection from the median (m). count: how many frames saw the ball.
@@ -407,6 +464,15 @@ def ball_candidates(node, frame=None, n=5, exclude=(), min_count=None):
                 groups.append([d.x, d.y, 1])
     out = [(g[0] / g[2], g[1] / g[2], g[2]) for g in groups if g[2] >= min_count]
     return sorted(out, key=lambda c: -c[2])
+
+
+def sole_ball(node, frame=None, n=5, exclude=()):
+    """(the ball (x, y) in frame, or None; every candidate place) when the ball
+    isn't where it was expected (R3): the one ball-like thing in view over n
+    frames (ball_candidates), anywhere in the picture. None if there is none, or
+    several (then which is the ball is not guessed)."""
+    cands = ball_candidates(node, frame, n=n, exclude=exclude)
+    return ((cands[0][0], cands[0][1]) if len(cands) == 1 else None), cands
 
 
 def summarise(points):

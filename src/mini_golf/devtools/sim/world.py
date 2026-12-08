@@ -42,20 +42,33 @@ PIN_RADIUS_AT_BALL = pin_radius(BALL_RADIUS)   # where the ball touches it (~4.3
 
 class World:
     def __init__(self, room=(-2.0, 6.0, -3.0, 3.0), robot=(0.0, 0.0, 0.0), ball=None, pin=None,
-                 boxes=(), decel=ROLL_DECEL, hand_roll=(0.8, 0.0), decoys=()):
+                 boxes=(), decel=ROLL_DECEL, hand_roll=(0.8, 0.0), decoys=(), close_boxes=(),
+                 close_range=0.8, amcl_error=(0.0, 0.0, 0.0), amcl_std=(0.03, 0.03, 0.035),
+                 amcl_events=()):
         """room: (x_min, x_max, y_min, y_max) walls. robot: base (x, y, yaw).
         ball, pin: (x, y) or None. boxes: [(x, y, radius, height)] (round boxes).
         hand_roll: velocity (vx, vy in the robot's frame) the "person" rolls the
         ball at when a script asks for it. decoys: [(x, y, radius)] flat white
         things on the floor (paper scraps, tape) that look like a ball to the
-        camera: R2's false balls."""
+        camera: R2's false balls. close_boxes: boxes as boxes=, but the lidar only
+        sees them from within close_range of the robot (R4: the side of a box the
+        first look couldn't see, found by the pre-swing check right beside it).
+        amcl_error, amcl_std, amcl_events: the fake AMCL's error (dx, dy, dyaw),
+        the uncertainty it reports, and later losses [(metres driven, error,
+        std)] (devtools/sim/fake_amcl.py; course mode only)."""
         self.lock = threading.RLock()
         self.room = room
         self.base = list(robot)
         self.ball = None if ball is None else [ball[0], ball[1], 0.0, 0.0]
         self.pin = None if pin is None else list(pin)
-        self.boxes = [tuple(b) for b in boxes]
+        self.boxes = [tuple(b) for b in boxes] + [tuple(b) for b in close_boxes]
+        self.close_boxes = [tuple(b) for b in close_boxes]
+        self.close_range = close_range
         self.decoys = [tuple(d) for d in decoys]
+        self.amcl_error = tuple(amcl_error)
+        self.amcl_std = tuple(amcl_std)
+        self.amcl_events = [tuple(e) for e in amcl_events]
+        self.pose_estimates = 0
         self.decel = decel
         self.hand_roll = hand_roll
         self.cmd_vel = (0.0, 0.0)
@@ -137,18 +150,39 @@ class World:
                 x, y = cx + nx * (cr + r), cy + ny * (cr + r)
         return x, y, vx, vy
 
-    def club_strike(self, head, head_velocity, now):
+    def club_strike(self, head, head_velocity, now, wrist_speed=None, heading=None):
         """The club head is at head (x, y) moving at head_velocity: hit the ball
-        if it is there and still."""
+        if it is there and still. With a swing model (self.swing_model, see
+        use_calibrated_swing) the ball instead rolls the model's distance for the
+        wrist speed, leaving its bias left of the robot's heading, with its
+        scatter: like the real robot's shots."""
         with self.lock:
             if self.ball is None or math.hypot(self.ball[2], self.ball[3]) > 0.05:
                 return False
             if math.hypot(self.ball[0] - head[0], self.ball[1] - head[1]) > CLUB_HIT_RADIUS:
                 return False
-            self.ball[2] = head_velocity[0] * CLUB_HIT_GAIN
-            self.ball[3] = head_velocity[1] * CLUB_HIT_GAIN
+            model = getattr(self, 'swing_model', None)
+            if model is not None and wrist_speed is not None and heading is not None:
+                d = model.distance(wrist_speed) * max(0.0, 1 + self._swing_rng.normal(0, model.distance_sd))
+                a = heading + model.direction_bias + self._swing_rng.normal(0, model.direction_sd)
+                v0 = math.sqrt(2 * self.decel * d)
+                self.ball[2], self.ball[3] = v0 * math.cos(a), v0 * math.sin(a)
+            else:
+                self.ball[2] = head_velocity[0] * CLUB_HIT_GAIN
+                self.ball[3] = head_velocity[1] * CLUB_HIT_GAIN
             self.events.append((now, 'hit'))
             return True
+
+    def use_calibrated_swing(self, model=None, seed=0):
+        """Make shots follow a shot_model.ShotModel (default the calibration in
+        config/swing_calibration.yaml, i.e. R2's), with its scatter, from seed."""
+        import numpy as np
+        if model is None:
+            from mini_golf.game import shot_model
+            model = shot_model.MODEL
+        self.swing_model = model
+        self._swing_rng = np.random.default_rng(seed)
+        self.decel = model.decel          # the floor the calibration was made on
 
     def ball_moving(self):
         with self.lock:
@@ -168,8 +202,16 @@ class World:
                 self.ball[0], self.ball[1] = x + ux * BASE_TOUCH, y + uy * BASE_TOUCH
                 self.events.append((now, 'base touched ball'))
 
+    def set_pose_estimate(self, std=(0.03, 0.03, 0.035)):
+        """A person set the 2D Pose Estimate in RViz: AMCL knows the pose again."""
+        with self.lock:
+            self.amcl_error = (0.0, 0.0, 0.0)
+            self.amcl_std = tuple(std)
+            self.pose_estimates += 1
+
     def snapshot(self):
         with self.lock:
             return {'base': tuple(self.base), 'ball': None if self.ball is None else tuple(self.ball),
                     'pin': None if self.pin is None else tuple(self.pin), 'boxes': list(self.boxes),
-                    'room': self.room, 'decoys': list(self.decoys)}
+                    'room': self.room, 'decoys': list(self.decoys),
+                    'close_boxes': list(self.close_boxes), 'close_range': self.close_range}

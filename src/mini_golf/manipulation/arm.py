@@ -104,10 +104,12 @@ def joint_sample(node, joint):
 
 
 def move_and_measure(node, joint, position, velocity=None, acceleration=None,
-                     timeout=5.0, min_lift=MIN_LIFT):
+                     timeout=5.0, min_lift=MIN_LIFT, on_pass=None):
     """Move one joint (non-blocking goal), sampling /joint_states until it is
     within ARRIVED_TOLERANCE of the goal or timeout. Returns the samples
-    [(t, position, velocity), ...]. Doesn't pause afterwards."""
+    [(t, position, velocity), ...]. Doesn't pause afterwards. on_pass: (value,
+    function): the function is called (once, no arguments) as soon as the joint
+    passes value (or, if it never does, when the move ends)."""
     pose = clamp_to_limits(node, {joint: position}, min_lift)
     goal = with_speed(pose, velocity, acceleration)
     node.get_logger().info(f'Moving (measured): {goal}')
@@ -115,9 +117,19 @@ def move_and_measure(node, joint, position, velocity=None, acceleration=None,
     node.move_to_pose(goal, blocking=False)
     deadline = time.time() + timeout
     last = None
+    passed = on_pass is None
+
+    def fire():
+        try:
+            on_pass[1]()
+        except Exception as e:                  # never stop the move's measurement
+            node.get_logger().warn(f'move_and_measure: on_pass failed ({e})')
     while time.time() < deadline:
         s = joint_sample(node, joint)
         if s is not None and s[1:] != last:          # only new readings
+            if not passed and samples and (samples[-1][1] - on_pass[0]) * (s[1] - on_pass[0]) <= 0:
+                passed = True
+                fire()
             samples.append(s)
             last = s[1:]
             if abs(s[1] - pose[joint]) <= ARRIVED_TOLERANCE:
@@ -126,6 +138,8 @@ def move_and_measure(node, joint, position, velocity=None, acceleration=None,
     else:
         node.get_logger().warn(f'move_and_measure: {joint} not at {pose[joint]:.2f} after '
                                f'{timeout:.0f} s')
+    if not passed:
+        fire()
     return samples
 
 

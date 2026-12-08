@@ -254,3 +254,16 @@ def test_hand_over_club_raises_opens_closes_then_tucks(start):
         {'joint_gripper_finger_left': startup.GRIPPER_CLOSED}]
     assert arm.is_tucked(node)
 
+
+
+def test_move_and_measure_calls_on_pass_when_the_joint_passes(monkeypatch):
+    """The stroke starts tracking when the wrist passes the ball (R4: it started ~2 s late)."""
+    readings = iter([(0.0, -1.3, 0.0), (0.1, -0.6, 2.0), (0.2, -0.1, 2.0), (0.3, 0.3, 2.0),
+                     (0.4, 0.8, 1.0), (0.5, 1.0, 0.0)])
+    monkeypatch.setattr(arm, 'joint_sample', lambda node, j: next(readings, (0.6, 1.0, 0.0)))
+    monkeypatch.setattr(arm.time, 'sleep', lambda s: None)
+    monkeypatch.setattr(arm, 'clamp_to_limits', lambda node, pose, min_lift: pose)
+    node = FakeArmNode()
+    seen = []
+    samples = arm.move_and_measure(node, 'joint_wrist_yaw', 1.0, on_pass=(0.0, lambda: seen.append(len(seen))))
+    assert seen == [0] and len(samples) == 6

@@ -158,7 +158,11 @@ class FakeTF:
 
     def world_from(self, frame, state=None):
         pan, tilt, base_pose = state if state is not None else self.state_at(0)
-        if frame in ('map', 'odom'):
+        if frame == 'map':
+            # AMCL's map frame, off by the world's amcl_error (devtools/sim/fake_amcl.py)
+            dx, dy, da = getattr(self.node.world, 'amcl_error', (0.0, 0.0, 0.0))
+            return rm.np.linalg.inv(rm.pose_matrix(dx, dy, da))
+        if frame == 'odom':
             return rm.np.eye(4)
         base = rm.pose_matrix(*base_pose)
         if frame in ('base_link', 'base_footprint'):
@@ -203,6 +207,7 @@ class FakeHelloNode(Node):
         self.world = world
         self.published = []           # set before Node.__init__, which makes a publisher
         self.subs = {}
+        self.latched = {}             # topic -> last message, delivered to new subscribers
         super().__init__('sim_hello_node')
         self.joints = dict(rm.STOWED)
         self.velocity = {j: 0.0 for j in rm.JOINTS}
@@ -231,6 +236,8 @@ class FakeHelloNode(Node):
 
     def create_subscription(self, msg_type, topic, callback, qos=None, **kwargs):
         self.subs.setdefault(topic, []).append(callback)
+        if topic in self.latched:                # transient-local: the last message at once
+            callback(self.latched[topic])
         return SimpleNamespace(topic=topic, callback=callback)
 
     def destroy_subscription(self, sub):
@@ -252,7 +259,7 @@ class FakeHelloNode(Node):
         return SimpleNamespace(cancel=lambda: None)
 
     def get_topic_names_and_types(self, *a, **k):
-        return [(t, []) for t in TOPICS]
+        return [(t, []) for t in TOPICS + list(self.latched)]
 
     @property
     def joint_state(self):
@@ -408,7 +415,10 @@ class FakeHelloNode(Node):
                 navigating = self.mode.data == 'navigation'
             head, vel, bottom = self.club_head()
             if bottom < 2 * sensors.BALL_RADIUS and math.hypot(*vel) > 0.05:
-                self.world.club_strike(head, vel, now)
+                with self.lock:
+                    yaw_rate = self.velocity['joint_wrist_yaw']
+                self.world.club_strike(head, vel, now, wrist_speed=abs(yaw_rate),
+                                       heading=self.world.snapshot()['base'][2])
             self.world.step(dt, now, navigating)
             self.world.check_base_contact(now)
             self.tf2_buffer.record()

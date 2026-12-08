@@ -17,8 +17,12 @@ ok if:
     the staging pose (N2 stops 0.5 m back), each with FOOTPRINT_MARGIN, and the
     straight line between them is clear (N4 drives along it);
   - nothing is where the club sweeps: from the wrist yaw axis out to the
-    club's reach + CLUB_TOE (the putter head is longer than the ball), between
-    the backswing and the follow-through, + CLUB_MARGIN.
+    club's reach + CLUB_TOE (the putter head is longer than the ball) +
+    SWEEP_REACH_MARGIN, between the backswing and the follow-through +
+    SWEEP_ANGLE_MARGIN, + CLUB_MARGIN. The same area as the pre-swing check
+    (game/preswing.py, which uses these margins): R4 (2026-12-07) planned a shot
+    whose follow-through passed just inside the check's margins at a box, and
+    the check then called the swing off instead of the planner going round it.
 A ball is playable if some direction (of N_DIRECTIONS) has an ok stance and a
 free run of at least MIN_FREE_RUN for the ball (not straight into a wall).
 """
@@ -38,6 +42,9 @@ CLUB_TOE = PUTTER_HEAD_LENGTH / 2   # m the putter head reaches past the ball's 
                             # from the wrist (and as far towards it), assuming the shaft
                             # meets the head at its middle
 ARC_INNER = 0.10            # m from the wrist: closer is the arm itself (over the base)
+SWEEP_REACH_MARGIN = 0.10   # m beyond the club's reach + CLUB_TOE (the extension N4 picks
+                            # can differ from the planned one by several cm)
+SWEEP_ANGLE_MARGIN = math.radians(15)   # rad past the follow-through
 ARC_STEP = math.radians(5)  # rad between the sampled club angles
 N_DIRECTIONS = 36
 MIN_FREE_RUN = 0.30         # m the ball must be able to roll before reaching an obstacle
@@ -67,12 +74,15 @@ def arc_points(pose, extension=None, club_model=None, from_yaw=None, to_yaw=None
     from mini_golf.manipulation import swing
     extension = swing.ARM_EXTENSION if extension is None else extension
     lo, hi = _swing_angles() if from_yaw is None else (from_yaw, to_yaw)
+    hi += SWEEP_ANGLE_MARGIN               # the backswing end needs none: the wrist stops
+                                           # short of BACKSWING_YAW (R3: ~-1.29 rad)
     wrist, reach, _ = _club(extension, club_model)
+    outer = reach + CLUB_TOE + SWEEP_REACH_MARGIN
     c, s = math.cos(pose[2]), math.sin(pose[2])
     pts = []
     n = max(2, int(math.ceil((hi - lo) / ARC_STEP)) + 1)
     for a in np.linspace(lo, hi, n):
-        for r in np.append(np.arange(ARC_INNER, reach + CLUB_TOE, 0.05), reach + CLUB_TOE):
+        for r in np.append(np.arange(ARC_INNER, outer, 0.05), outer):
             bx, by = wrist[0] + r * math.sin(a), wrist[1] - r * math.cos(a)   # base_link
             pts.append((pose[0] + c * bx - s * by, pose[1] + s * bx + c * by))
     return pts
