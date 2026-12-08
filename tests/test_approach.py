@@ -164,3 +164,49 @@ def test_make_check_logs_and_returns(monkeypatch):
     assert ps.make_check(node, lined_up(), MODEL)() is True
     assert ps.make_check(node, lined_up(along=0.05), MODEL)() is False
     assert any('pre-swing check' in m for m in logged)
+
+
+def test_the_lowered_club_is_ignored_near_the_wrist_r3():
+    # R3 (2026-12-07): extension 0.334, the wrist stopped at -1.2834 rad; returns on the
+    # club 16 cm from the wrist, ~10 deg off the yaw (3 cm: the shaft's width) called it off
+    ext, yaw = 0.334, -1.2834
+    wrist, reach = ps.club_geometry(ext, MODEL)
+    on_club = []
+    for r, side in ((0.16, 0.03), (0.16, -0.03), (0.25, 0.035), (0.37, 0.03), (0.45, -0.02)):
+        a = yaw + math.atan2(side, r)
+        on_club.append((wrist[0] + math.hypot(r, side) * math.sin(a),
+                        wrist[1] - math.hypot(r, side) * math.cos(a)))
+    assert ps.check(lined_up(extension=ext), MODEL, on_club, BACK, FOLLOW, club_yaw=yaw) == []
+    # something in the downswing's way, 12 deg ahead of the club at the head: still refused
+    a = yaw + math.radians(12)
+    box = (wrist[0] + reach * math.sin(a), wrist[1] - reach * math.cos(a))
+    problems = ps.check(lined_up(extension=ext), MODEL, [box], BACK, FOLLOW, club_yaw=yaw)
+    assert problems and 'swing arc' in problems[0] and 'from the club' in problems[0]
+
+
+def test_the_shaft_behind_the_club_line_is_not_in_the_way_r3():
+    # R3 (2026-12-07 15:35): the lowered-club scan's returns near the wrist (the shaft,
+    # ~4.5 cm to the side of the club's line, away from the downswing), as logged
+    ext, yaw = 0.363, -1.2847
+    shaft = [(-0.201, -0.514), (-0.198, -0.516), (-0.195, -0.517), (-0.192, -0.518),
+             (-0.189, -0.519), (-0.186, -0.520)]
+    assert ps.check(lined_up(extension=ext), MODEL, shaft, BACK, FOLLOW, club_yaw=yaw) == []
+    # without the club's angle the old, wider area still counts them (conservative)
+    assert ps.check(lined_up(extension=ext), MODEL, shaft, BACK, FOLLOW) != []
+    wrist, reach = ps.club_geometry(ext, MODEL)
+    # just ahead of the club (on the downswing's side, 8 cm off its line at the head): refused
+    a = yaw + math.atan2(0.08, reach)
+    ahead = (wrist[0] + reach * math.sin(a), wrist[1] - reach * math.cos(a))
+    assert ps.check(lined_up(extension=ext), MODEL, [ahead], BACK, FOLLOW, club_yaw=yaw) != []
+    # at the follow-through end, the margin still applies
+    a = FOLLOW + math.radians(10)
+    past = (wrist[0] + reach * math.sin(a), wrist[1] - reach * math.cos(a))
+    assert ps.check(lined_up(extension=ext), MODEL, [past], BACK, FOLLOW, club_yaw=yaw) != []
+
+
+def test_only_something_in_the_swing_arc_is_re_planned():
+    stroke = pytest.importorskip('mini_golf.game.stroke')
+    assert stroke.arc_blocked(['3 lidar returns in the swing arc (nearest at (0.35, -0.70) in base_link)'])
+    assert not stroke.arc_blocked([])
+    assert not stroke.arc_blocked(['the ball was 3.0 cm off at the last look'])
+    assert not stroke.arc_blocked(['the ball was 3.0 cm off at the last look', '1 lidar returns in the swing arc'])

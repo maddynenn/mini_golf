@@ -107,3 +107,42 @@ def test_fast_enough_for_planning():
     fz.distance_field(big, (3.0, 0.0))
     t2 = time.perf_counter()
     assert t1 - t < 2.0 and t2 - t1 < 3.0, (t1 - t, t2 - t1)
+
+
+def test_a_stance_the_planner_accepts_passes_the_pre_swing_check():
+    # R4 (2026-12-07): the planner's swing area was smaller than the pre-swing check's
+    # (no margin past the follow-through or beyond the reach), so a shot whose
+    # follow-through passed a box's corner was planned and then called off at the swing.
+    # Now: anywhere a small box is put round the swing, if the stance is ok, the check
+    # (with the club at the backswing, wrist stopped at -1.29) finds nothing in the arc.
+    from mini_golf.game import preswing
+    from mini_golf.manipulation import club, swing
+    ball, direction = (2.5, 0.0), 0.0
+    rejected = 0
+    for ext in (0.2, 0.29, 0.36):       # planned at 0.2; N4 picks what puts the head on the ball
+        # where the robot really stands for the swing: the club head on the ball at ext
+        pose = shot.shot_pose_for(ball, direction, fz._club(ext, None)[2], BIAS)
+        c, s = math.cos(pose[2]), math.sin(pose[2])
+        wrist, reach = preswing.club_geometry(ext, club.CLUB)
+        for a_deg in range(-90, 100, 6):
+            for r in (0.2, 0.35, 0.5, 0.6, 0.7):
+                a = math.radians(a_deg)
+                bx, by = wrist[0] + r * math.sin(a), wrist[1] - r * math.cos(a)
+                x, y = pose[0] + c * bx - s * by, pose[1] + s * bx + c * by
+                g = room(boxes=[(x - 0.03, y - 0.03, x + 0.03, y + 0.03)])
+                if math.hypot(x - ball[0], y - ball[1]) < 0.1:
+                    continue                                  # a box on the ball
+                st = fz.stance(g, ball, direction, bias=BIAS)
+                # the box's cells as lidar returns, in base_link at the stance
+                occ = [g.to_world(cc, rr) for rr in range(g.height) for cc in range(g.width)
+                       if g.static[rr, cc] and abs(g.to_world(cc, rr)[0] - x) < 0.1
+                       and abs(g.to_world(cc, rr)[1] - y) < 0.1]
+                pts = [(c * (px - pose[0]) + s * (py - pose[1]),
+                        -s * (px - pose[0]) + c * (py - pose[1])) for px, py in occ]
+                bad = preswing.arc_intrusions(pts, wrist, reach, swing.BACKSWING_YAW,
+                                              swing.IMPACT_YAW, club_yaw=-1.29)
+                if st.ok:
+                    assert not bad, (ext, a_deg, r, bad[:2])
+                else:
+                    rejected += 1
+    assert rejected > 0

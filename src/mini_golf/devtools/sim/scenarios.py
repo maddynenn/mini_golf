@@ -39,6 +39,12 @@ SCENARIOS = {
     'stroke_far': dict(ball=(1.2, -0.5), pin=(4.5, 0.5), calibrated_swing=True),
     'stroke_box': dict(ball=(1.0, -0.6), pin=(3.0, -0.6), boxes=[(2.0, -0.6, 0.25, 0.5)],
                        calibrated_swing=True),
+    # R4 (2026-12-07): a box the first look can't see (the lidar sees it only from within
+    # 0.8 m) where the planned shot's follow-through goes. run_stroke.py --target 2.5 0.4:
+    # the pre-swing check finds it, the stroke re-plans with the lidar's view from there
+    # and swings from a new stance.
+    'stroke_close_box': dict(ball=(1.6, -0.77), pin=(2.5, 0.4), close_boxes=[(1.91, -0.49, 0.06, 0.4)],
+                             calibrated_swing=True),
     # ...and the ball 4 cm from a wall 1.5 m to the robot's right: stuck (the 27 cm
     # putter head can't get to it from any direction)
     'stroke_stuck': dict(room=(-1.0, 4.0, -1.5, 1.5), ball=(1.2, -1.5 + 0.021 + 0.04), pin=(3.0, 0.0),

@@ -12,21 +12,38 @@ spot), so the ball can't be re-measured there. Instead:
     sweeps: within the club's reach + the putter head's toe (+ ARC_MARGIN) of
     the wrist, between the
     backswing and the follow-through angles (+ ARC_ANGLE_MARGIN). Returns
-    within CLUB_SELF_ANGLE of the club's angle now are the club itself (it is
-    lowered at the backswing when this runs) and are ignored. The lidar is 17 cm
-    up, so it sees anything taller (every obstacle is), but not the ball.
+    within CLUB_SELF_ANGLE of the club's angle now, or within CLUB_SELF_WIDTH of
+    its line, are the club itself (it is lowered at the backswing when this
+    runs) and are ignored. The lidar is 17 cm up, so it sees anything taller
+    (every obstacle is), but not the ball.
+
+R3 (2026-12-07): the check with the club lowered called off a swing that was
+lined up: 11 returns, the nearest 16 cm from the wrist and ~10 deg off the
+wrist yaw (the shaft's width and the lidar's noise: 3 cm there). An angle alone
+is too narrow near the wrist, hence CLUB_SELF_WIDTH. (The wrist also stops at
+about -1.29 rad, short of swing.BACKSWING_YAW; the club's angle is the measured
+yaw, so that doesn't matter here.)
+R3, two more runs (with the lowered-club scan saved): still called off, by 4
+returns 17-20 cm from the wrist, 3.5-4.7 cm to the side of the club's line (the
+shaft where it crosses the lidar's height; absent with the club tucked), on
+the side away from the downswing. The swept area used to reach ARC_ANGLE_MARGIN
+behind BACKSWING_YAW (-1.57), where the club never goes (it stops at ~-1.29).
+Now, with the club's angle measured, the area starts at the club: what is
+behind its line is not in the downswing's way.
 """
 import math
 
-from mini_golf.game.feasibility import CLUB_TOE
+from mini_golf.game.feasibility import CLUB_TOE, SWEEP_ANGLE_MARGIN, SWEEP_REACH_MARGIN
 from mini_golf.robot_specs import ARM_END_OUT_AT_NO_EXTENSION
 
 BALL_TOL = 0.02             # m
 ODOM_TOL = 0.01             # m
-ARC_MARGIN = 0.10           # m beyond the club's reach
+ARC_MARGIN = SWEEP_REACH_MARGIN     # m beyond the club's reach (the planner's stance uses the
+                                    # same area: feasibility.py)
 ARC_INNER = 0.10            # m: returns this close to the wrist are the arm/gripper
-ARC_ANGLE_MARGIN = math.radians(15)
+ARC_ANGLE_MARGIN = SWEEP_ANGLE_MARGIN
 CLUB_SELF_ANGLE = math.radians(10)
+CLUB_SELF_WIDTH = 0.04      # m either side of the club's line (shaft and head width + lidar noise)
 
 
 def club_geometry(extension, club_model):
@@ -43,9 +60,24 @@ def club_angle(wrist, p):
     return math.atan2(p[0] - wrist[0], -(p[1] - wrist[1]))
 
 
+def _on_club(r, da):
+    """True for a return r from the wrist, da (rad) from the club's angle: on the
+    club (within CLUB_SELF_ANGLE, or CLUB_SELF_WIDTH of its line)."""
+    da = math.atan2(math.sin(da), math.cos(da))
+    return abs(da) < CLUB_SELF_ANGLE or (math.cos(da) > 0 and r * abs(math.sin(da)) < CLUB_SELF_WIDTH)
+
+
 def arc_intrusions(points, wrist, reach, from_yaw, to_yaw, club_yaw=None):
-    """Points [(x, y)] (base_link) inside the swept area."""
-    lo, hi = min(from_yaw, to_yaw) - ARC_ANGLE_MARGIN, max(from_yaw, to_yaw) + ARC_ANGLE_MARGIN
+    """Points [(x, y)] (base_link) inside the swept area. With club_yaw (the
+    club's measured angle: it is lowered at the backswing) the area starts at
+    the club, not at from_yaw: the downswing goes from where the club is to
+    to_yaw, and nothing behind the club's line is in its way."""
+    if club_yaw is None:
+        lo, hi = min(from_yaw, to_yaw) - ARC_ANGLE_MARGIN, max(from_yaw, to_yaw) + ARC_ANGLE_MARGIN
+    elif to_yaw >= club_yaw:
+        lo, hi = club_yaw, to_yaw + ARC_ANGLE_MARGIN
+    else:
+        lo, hi = to_yaw - ARC_ANGLE_MARGIN, club_yaw
     out = []
     for p in points:
         r = math.hypot(p[0] - wrist[0], p[1] - wrist[1])
@@ -54,7 +86,7 @@ def arc_intrusions(points, wrist, reach, from_yaw, to_yaw, club_yaw=None):
         a = club_angle(wrist, p)
         if not lo <= a <= hi:
             continue
-        if club_yaw is not None and abs(a - club_yaw) < CLUB_SELF_ANGLE:
+        if club_yaw is not None and _on_club(r, a - club_yaw):
             continue                                # the club itself
         out.append(p)
     return out
@@ -82,8 +114,13 @@ def check(result, club_model, lidar_points, from_yaw, to_yaw, club_yaw=None,
         bad = arc_intrusions(lidar_points, wrist, reach, from_yaw, to_yaw, club_yaw)
         if bad:
             near = min(bad, key=lambda p: math.hypot(p[0] - wrist[0], p[1] - wrist[1]))
+            rn = math.hypot(near[0] - wrist[0], near[1] - wrist[1])
+            where = ''
+            if club_yaw is not None:
+                where = (f', {rn * 100:.0f} cm from the wrist, '
+                         f'{math.degrees(club_angle(wrist, near) - club_yaw):+.0f} deg from the club')
             problems.append(f'{len(bad)} lidar returns in the swing arc (nearest at '
-                            f'({near[0]:.2f}, {near[1]:.2f}) in base_link)')
+                            f'({near[0]:.2f}, {near[1]:.2f}) in base_link{where})')
     return problems
 
 

@@ -24,7 +24,12 @@ The steps (each one logged in rec, a game/record.GameRecord, with pictures):
   6. the swing at the chosen speed and the extension the approach chose, with
      the pre-swing check (game/preswing) plugged in; the head is aimed along the
      shot before the downswing and the ball is tracked (perception/tracker)
-     while the club stays down;
+     while the club stays down. If the check calls the swing off because the
+     lidar sees something in the swing arc (R4: a box's side the first look
+     couldn't see, right by the stance), the club is tucked, the lidar's view
+     from here is added to the obstacle map (refresh_grid), and the shot is
+     planned again from the ball (still where it was): back to 3, at most
+     MAX_REPLANS times;
   7. the judgement (game/hit.check_hit: from the track, and a look for the ball
      if the track lost it; the person is asked when it's unsure, if ask).
 The club is tucked at the end, whatever happened.
@@ -37,6 +42,32 @@ from mini_golf.game.shot_model import MODEL
 
 StrokeResult = namedtuple('StrokeResult', 'result ball hint reason')
 REPLAN_SHIFT = 0.25         # m: if the close look moves the ball more than this, re-plan the shot
+MAX_REPLANS = 2             # re-plans after the pre-swing check finds something in the swing arc
+REFRESH_SECONDS = 1.5       # s of lidar scans added to the map before a re-plan
+
+
+def refresh_grid(node, frame, grid, seconds=REFRESH_SECONDS):
+    """grid with the lidar's view from where the robot is now folded in (new
+    returns marked, beams through old marks clearing them), as a new grid, and
+    how many obstacle cells it gained. Call with the club tucked (high, out of
+    the lidar's plane), so the club isn't marked."""
+    import time
+    from mini_golf.world import obstacles
+    om = obstacles.ObstacleMap(node, frame, use_map=False)
+    om.grid = grid.copy()
+    before = int(om.grid.occupied().sum())
+    end = time.time() + seconds
+    while time.time() < end:
+        om.update()
+        time.sleep(0.2)
+    new = om.snapshot()
+    return new, int(new.occupied().sum()) - before
+
+
+def arc_blocked(problems):
+    """True if the pre-swing check's problems are something in the swing arc
+    (a re-plan can go round it; a ball off or a bad blind move it can't)."""
+    return bool(problems) and all('swing arc' in p for p in problems)
 AT_PIN_P_HIT = 0.2          # a shot with at least this P(hit) is a shot at the pin (re-aimed at it)
 
 
@@ -127,10 +158,23 @@ def remeasure_ball(node, frame, ball, exclude):
     head.look_at(node, (ball[0], ball[1], ball_detector.BALL_RADIUS), frame)
     m = ball_detector.measure_ball(node, frame=frame, n=5, exclude=exclude, near=ball,
                                    near_radius=REMEASURE_RADIUS)
-    if m is None:
-        return None, (f'the ball isn\'t within {REMEASURE_RADIUS * 100:.0f} cm of where it was seen '
-                      f'({ball[0]:.2f}, {ball[1]:.2f}) after the drive')
-    return (m.x, m.y), ''
+    if m is not None:
+        return (m.x, m.y), ''
+    # Not near the first look, but the camera may see it elsewhere (R3: the first
+    # look, at the picture's edge ~1.6 m away, was over 30 cm off): trust the camera
+    # when there is one ball-like thing in view.
+    sole, cands = ball_detector.sole_ball(node, frame, n=5, exclude=exclude)
+    if sole is not None:
+        node.get_logger().warn(f'remeasure: the ball is at ({sole[0]:.2f}, {sole[1]:.2f}), '
+                               f'{math.dist(sole, ball) * 100:.0f} cm from the first look; '
+                               'using what the camera sees now')
+        return sole, ''
+    far = f'the ball isn\'t within {REMEASURE_RADIUS * 100:.0f} cm of where it was seen ({ball[0]:.2f}, ' \
+          f'{ball[1]:.2f}) after the drive'
+    if cands:
+        listed = ', '.join(f'({c[0]:.2f}, {c[1]:.2f})' for c in cands)
+        return None, f'{far}, and {len(cands)} ball-like things are in view: {listed}'
+    return None, far
 
 
 def picture(node, rec, name, frame, ball=None, candidates=(), expected=None, pin=None):
@@ -174,9 +218,9 @@ def play_stroke(node, target, frame, rec, hint=None, given_ball=None, ask=True, 
     lining up (a dry run). Needs ball_detector.setup(node) and goal.setup(node).
     Every step is logged in rec (a stroke is started in it). Returns a StrokeResult."""
     from mini_golf.game import help, hit
-    from mini_golf.manipulation import arm, swing
-    from mini_golf.navigation import approach, goal
-    from mini_golf.perception import ball_detector, ball_search, tracker
+    from mini_golf.manipulation import arm
+    from mini_golf.navigation import goal
+    from mini_golf.perception import ball_detector, ball_search
     log = node.get_logger()
     start_pose = goal.world_pose(node, frame)
     rec.stroke(target=target, frame=frame, start_pose=start_pose, hint=hint, given_ball=given_ball,
@@ -215,101 +259,63 @@ def play_stroke(node, target, frame, rec, hint=None, given_ball=None, ask=True, 
         return done('not found', None, why, hint)
 
     # 3. the shot
+    number = rec.data["strokes"][-1]["number"]
     grid = ball_search.obstacle_grid(node, frame)
-    rec.grid(grid, name=f'{rec.data["strokes"][-1]["number"]:02d}_obstacles')   # one per stroke
-    plan = shot_planner.plan_shot(grid, ball, pin)
-    rec.update(plan={'seconds': plan.seconds, 'evaluated': plan.evaluated, 'reason': plan.reason,
-                     'top': [{'direction': c.direction, 'speed': c.speed, 'p_hit': c.p_hit,
-                              'score': c.score, 'mean_value': c.mean_value,
-                              'expected_rest': c.expected_rest, 'stance': c.stance.pose}
-                             for c in plan.top]})
-    try:
-        rec.image('plan', shot_planner.draw(grid.crop(((ball[0] + pin[0]) / 2, (ball[1] + pin[1]) / 2), 6.0),
-                                            ball, pin, plan))
-    except Exception as e:
-        rec.event('no plan picture', error=repr(e))
-    if plan.best is None:
+    rec.grid(grid, name=f'{number:02d}_obstacles')   # one per stroke
+
+    def make_plan(grid, ball, tag=''):
+        plan = shot_planner.plan_shot(grid, ball, pin)
+        rec.update(**{'plan' + tag: {
+            'seconds': plan.seconds, 'evaluated': plan.evaluated, 'reason': plan.reason,
+            'top': [{'direction': c.direction, 'speed': c.speed, 'p_hit': c.p_hit,
+                     'score': c.score, 'mean_value': c.mean_value,
+                     'expected_rest': c.expected_rest, 'stance': c.stance.pose}
+                    for c in plan.top]}})
+        try:
+            rec.image('plan' + tag, shot_planner.draw(grid.crop(((ball[0] + pin[0]) / 2,
+                                                                  (ball[1] + pin[1]) / 2), 6.0),
+                                                       ball, pin, plan))
+        except Exception as e:
+            rec.event('no plan picture', error=repr(e))
+        for i, c in enumerate(plan.top, 1):
+            log.info(f'shot {i}: {shot_planner.describe(c, ball, pin)}')
+        return plan
+
+    def stuck(plan, ball):
         log.error(f'No shot: {plan.reason}')
         if ask:
             help.ask_for_help(node, f'the ball at ({ball[0]:.2f}, {ball[1]:.2f}) is stuck ({plan.reason}): '
                                     'move it somewhere open and press Enter')
         return done('stuck', ball, plan.reason)
-    for i, c in enumerate(plan.top, 1):
-        log.info(f'shot {i}: {shot_planner.describe(c, ball, pin)}')
 
-    # 4. the drive: the best shot whose staging pose the robot can get to
-    chosen = None
-    for c in plan.top:
-        ok, why = shot.drive_to_staging(node, ball, c.stance.pose, grid)
-        rec.event('staging', direction=c.direction, ok=ok, reason=why, pose=goal.world_pose(node, frame))
-        if ok:
-            chosen = c
+    plan = make_plan(grid, ball)
+    if plan.best is None:
+        return stuck(plan, ball)
+    replans = 0
+    state = {'ball': ball}
+    while True:
+        swung, out = _attempt(node, rec, log, frame, pin, exclude, grid, plan, swing_shot, done, state)
+        ball = state['ball']                             # the re-measured ball
+        if out is not None:
+            return out                                   # finished (failed, lined up, ...)
+        if swung is not None:
+            result, tracks, ball, chosen = swung
             break
-        log.warn(f'stroke: staging for {math.degrees(c.direction):.0f} deg failed ({why}); trying the next')
-    if chosen is None:
-        return done('failed', ball, 'could not drive to any of the shots\' staging poses')
-    rec.update(chosen={'direction': chosen.direction, 'speed': chosen.speed, 'p_hit': chosen.p_hit,
-                       'stance': chosen.stance.pose})
-
-    # 4b. re-measure the ball from the staging pose and re-aim (R3: ~12 cm off from far)
-    close, why = remeasure_ball(node, frame, ball, exclude)
-    picture(node, rec, 'close', frame, ball=close, expected=ball, pin=pin)
-    if close is None:
-        return done('failed', ball, why)
-    shift = math.dist(close, ball)
-    from mini_golf.game import feasibility
-    new_dir, new_speed = reaim(ball, close, pin, chosen.direction, chosen.speed, chosen.p_hit)
-    st = feasibility.stance(grid, close, new_dir, bias=MODEL.direction_bias)
-    log.info(f'Ball re-measured from staging: ({close[0]:.2f}, {close[1]:.2f}), {shift * 100:.0f} cm from the '
-             f'first look; shot {math.degrees(chosen.direction):+.1f} -> {math.degrees(new_dir):+.1f} deg, '
-             f'{chosen.speed:.2f} -> {new_speed:.2f} rad/s')
-    if shift > REPLAN_SHIFT or not st.ok:
-        log.warn(f'stroke: re-planning from the re-measured ball ({"moved " + format(shift, ".2f") + " m" if shift > REPLAN_SHIFT else "the re-aimed stance is blocked"})')
-        plan = shot_planner.plan_shot(grid, close, pin)
+        # the pre-swing check saw something in the swing arc: look again, plan again
+        if replans >= MAX_REPLANS:
+            return done('failed', ball, f'the pre-swing check called the swing off ({replans} re-plans '
+                                        'already: something is still in the swing arc)')
+        replans += 1
+        grid, added = refresh_grid(node, frame, grid)
+        rec.grid(grid, name=f'{number:02d}_obstacles_replan{replans}')
+        rec.event('replan', n=replans, cells_added=added, ball=ball)
+        log.warn(f'stroke: something is in the swing arc: the lidar\'s view from here adds {added} '
+                 f'obstacle cells to the map; planning again from the ball at ({ball[0]:.2f}, '
+                 f'{ball[1]:.2f}) (re-plan {replans} of {MAX_REPLANS})')
+        plan = make_plan(grid, ball, f'_replan{replans}')
         if plan.best is None:
-            return done('stuck', close, plan.reason)
-        c = plan.best
-        ok, why = shot.drive_to_staging(node, close, c.stance.pose, grid)
-        if not ok:
-            return done('failed', close, f'staging for the re-planned shot failed ({why})')
-        new_dir, new_speed, st = c.direction, c.speed, c.stance
-    ball = close
-    chosen = chosen._replace(direction=new_dir, speed=new_speed, stance=st)
-    rec.update(ball_close=close, shift=shift, chosen_close={'direction': new_dir, 'speed': new_speed,
-                                                            'stance': st.pose})
+            return stuck(plan, ball)
 
-    # 5. the precise approach
-    r = approach.align(node, chosen.stance.pose[2], frame, ball, exclude=exclude,
-                       on_look=look_logger(node, rec))
-    rec.update(align=r._asdict())
-    if not r.ok:
-        return done('failed', ball, f'not lined up: {r.reason}')
-    log.info(f'Lined up in {r.iterations} looks: heading {math.degrees(r.yaw_error):+.2f} deg, ball '
-             f'{r.along * 100:+.1f} cm along / {r.side * 100:+.1f} cm to the side at the last look, '
-             f'extension {r.extension:.3f} m; shot {math.degrees(chosen.direction):+.1f} deg at '
-             f'{chosen.speed:.2f} rad/s')
-    if not swing_shot:
-        return done('lined up', ball, 'dry run: no swing')
-
-    # 6. the swing, with the head aimed along the shot and the ball tracked
-    tracks = []
-
-    def follow():
-        t = tracker.track_shot(node, ball, frame, exclude, decel=MODEL.decel)
-        tracks.append(t)
-        return t
-
-    def logged(pts, problems):
-        rec.save_json('preswing_lidar', {'points_base_link': pts})
-        rec.update(preswing_problems=problems)
-    result = swing.swing(node, check=preswing.make_check(node, r, on_scan=logged), speed=chosen.speed,
-                         measure=True,
-                         extension=r.extension,
-                         before_downswing=lambda: tracker.aim_before_swing(node, ball, chosen.direction, frame),
-                         after_downswing=follow)
-    rec.update(swung=result.swung, motion=result.motion)
-    if not result.swung:
-        return done('failed', ball, 'the pre-swing check called the swing off')
     track = tracks[0] if tracks else None
     if track is None:
         return done('failed', ball, 'no track')
@@ -322,6 +328,100 @@ def play_stroke(node, target, frame, rec, hint=None, given_ball=None, ask=True, 
     next_hint = ball_search.hint_from_track(track)
     picture(node, rec, 'after', frame, ball=rest if track.status == 'stopped' else None, pin=pin)
     return done(j.result, rest, j.reason, next_hint)
+
+
+def _attempt(node, rec, log, frame, pin, exclude, grid, plan, swing_shot, done, state):
+    """Steps 4-6 of play_stroke for plan: drive, re-measure, line up, swing.
+    Returns (swung, out): out is a StrokeResult when the stroke is over without a
+    swing (or a dry run); swung is (swing result, tracks, ball, chosen) after a
+    swing; both None when the pre-swing check found something in the swing arc
+    (the club is tucked again: re-plan). state['ball']: the ball, updated to the
+    re-measured one."""
+    ball = state['ball']
+    from mini_golf.manipulation import swing
+    from mini_golf.navigation import approach, goal
+    from mini_golf.perception import tracker
+
+    # 4. the drive: the best shot whose staging pose the robot can get to
+    chosen = None
+    for c in plan.top:
+        ok, why = shot.drive_to_staging(node, ball, c.stance.pose, grid)
+        rec.event('staging', direction=c.direction, ok=ok, reason=why, pose=goal.world_pose(node, frame))
+        if ok:
+            chosen = c
+            break
+        log.warn(f'stroke: staging for {math.degrees(c.direction):.0f} deg failed ({why}); trying the next')
+    if chosen is None:
+        return None, done('failed', ball, 'could not drive to any of the shots\' staging poses')
+    rec.update(chosen={'direction': chosen.direction, 'speed': chosen.speed, 'p_hit': chosen.p_hit,
+                       'stance': chosen.stance.pose})
+
+    # 4b. re-measure the ball from the staging pose and re-aim (R3: ~12 cm off from far)
+    close, why = remeasure_ball(node, frame, ball, exclude)
+    picture(node, rec, 'close', frame, ball=close, expected=ball, pin=pin)
+    if close is None:
+        return None, done('failed', ball, why)
+    shift = math.dist(close, ball)
+    from mini_golf.game import feasibility
+    new_dir, new_speed = reaim(ball, close, pin, chosen.direction, chosen.speed, chosen.p_hit)
+    st = feasibility.stance(grid, close, new_dir, bias=MODEL.direction_bias)
+    log.info(f'Ball re-measured from staging: ({close[0]:.2f}, {close[1]:.2f}), {shift * 100:.0f} cm from the '
+             f'first look; shot {math.degrees(chosen.direction):+.1f} -> {math.degrees(new_dir):+.1f} deg, '
+             f'{chosen.speed:.2f} -> {new_speed:.2f} rad/s')
+    if shift > REPLAN_SHIFT or not st.ok:
+        log.warn(f'stroke: re-planning from the re-measured ball ({"moved " + format(shift, ".2f") + " m" if shift > REPLAN_SHIFT else "the re-aimed stance is blocked"})')
+        plan = shot_planner.plan_shot(grid, close, pin)
+        if plan.best is None:
+            return None, done('stuck', close, plan.reason)
+        c = plan.best
+        ok, why = shot.drive_to_staging(node, close, c.stance.pose, grid)
+        if not ok:
+            return None, done('failed', close, f'staging for the re-planned shot failed ({why})')
+        new_dir, new_speed, st = c.direction, c.speed, c.stance
+    ball = state['ball'] = close
+    chosen = chosen._replace(direction=new_dir, speed=new_speed, stance=st)
+    rec.update(ball_close=close, shift=shift, chosen_close={'direction': new_dir, 'speed': new_speed,
+                                                            'stance': st.pose})
+
+    # 5. the precise approach
+    r = approach.align(node, chosen.stance.pose[2], frame, ball, exclude=exclude,
+                       on_look=look_logger(node, rec))
+    rec.update(align=r._asdict())
+    if not r.ok:
+        return None, done('failed', ball, f'not lined up: {r.reason}')
+    log.info(f'Lined up in {r.iterations} looks: heading {math.degrees(r.yaw_error):+.2f} deg, ball '
+             f'{r.along * 100:+.1f} cm along / {r.side * 100:+.1f} cm to the side at the last look, '
+             f'extension {r.extension:.3f} m; shot {math.degrees(chosen.direction):+.1f} deg at '
+             f'{chosen.speed:.2f} rad/s')
+    if not swing_shot:
+        return None, done('lined up', ball, 'dry run: no swing')
+
+    # 6. the swing, with the head aimed along the shot and the ball tracked
+    tracks = []
+
+    def follow():
+        t = tracker.track_shot(node, ball, frame, exclude, decel=MODEL.decel)
+        tracks.append(t)
+        return t
+
+    checked = []
+
+    def logged(pts, problems):
+        checked[:] = problems
+        n = sum(1 for e in rec.data['events'] if e.get('what') == 'replan')
+        rec.save_json('preswing_lidar' + (f'_replan{n}' if n else ''), {'points_base_link': pts})
+        rec.update(preswing_problems=problems)
+    result = swing.swing(node, check=preswing.make_check(node, r, on_scan=logged), speed=chosen.speed,
+                         measure=True,
+                         extension=r.extension,
+                         before_downswing=lambda: tracker.aim_before_swing(node, ball, chosen.direction, frame),
+                         after_downswing=follow)
+    rec.update(swung=result.swung, motion=result.motion)
+    if not result.swung:
+        if arc_blocked(checked):
+            return None, None                            # re-plan round it
+        return None, done('failed', ball, 'the pre-swing check called the swing off')
+    return (result, tracks, ball, chosen), None
 
 
 def stroke_summary(r, ball_before, target):
