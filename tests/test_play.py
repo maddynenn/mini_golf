@@ -28,10 +28,10 @@ def test_not_found_asks_or_stops():
     assert next_step('not found', None, 0, False).action == 'stop'
 
 
-def test_failed_retries_then_asks_then_gives_up():
+def test_failed_retries_without_asking_then_gives_up():
     assert next_step('failed', (1.0, 0.0), 1, True) == play.Step('next', (1.0, 0.0), '')
-    assert next_step('failed', None, play.MAX_FAILS, True).action == 'help'
-    assert next_step('failed', None, play.MAX_FAILS, False).action == 'stop'
+    assert next_step('failed', (1.0, 0.0), play.GIVE_UP_FAILS - 1, True).action == 'next'
+    assert next_step('failed', None, play.GIVE_UP_FAILS - 1, False).action == 'next'
     assert next_step('failed', None, play.GIVE_UP_FAILS, True).action == 'stop'
 
 

@@ -64,6 +64,13 @@ def test_ball_against_a_wall_is_stuck():
     assert p.best is None and 'stuck' in p.reason
 
 
+def test_stuck_ball_is_played_anyway_when_forced():
+    ball, pin = (2.5, -3.0 + 0.021 + 0.05), (2.5, 1.0)
+    p = plan(room(), ball, pin, force=True)
+    assert p.best is not None and not p.best.stance.ok and 'forced' in p.reason
+    assert math.sin(p.best.direction) > 0                                # away from the wall
+
+
 def test_ball_near_a_wall_plays_away_or_along_it():
     ball = (2.5, -3.0 + 0.40)                                            # 40 cm off the bottom wall
     p = plan(room(), ball, (2.5, 1.0))

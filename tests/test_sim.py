@@ -251,9 +251,12 @@ def test_stroke_dry_run_lines_up_without_swinging():
     assert 'Stroke 1: LINED UP' in out and 'downswing' not in out, out[-2000:]
 
 
-def test_stroke_stuck_ball_is_reported():
+def test_stroke_stuck_ball_is_played_anyway():
+    # R5: no help asked; the forced shot is lined up (the pre-swing check still
+    # calls the swing off when the wall is in the club's arc)
     code, out = _stroke('stroke_stuck', '--target', '3.0', '0.0', '--ball', '1.2', '-1.44', speed='5')
-    assert 'Stroke 1: STUCK' in out, out[-2000:]
+    assert 'swinging regardless' in out and 'HELP NEEDED' not in out, out[-2000:]
+    assert 'Lined up in' in out, out[-2000:]
 
 
 # G5: the whole hole

@@ -11,13 +11,13 @@ shot (G3), drive, line up, check, swing, track, judge. Between strokes:
   - hit: the hole is done;
   - miss / unsure: the next stroke starts from where the ball went (the track's
     hint; the search drives to a viewing spot or asks if it has to);
-  - stuck: play_stroke has already asked the person to move the ball; the next
-    stroke looks for it in view;
+  - stuck: (play_stroke swings regardless when it can, so this is rare) the
+    next stroke looks for the ball in view, or the game stops without a person;
   - not found: ask the person to put the ball where the robot can see it, then
     look for it in view;
   - failed (the drive, the approach or the pre-swing check): try again from
-    where the ball is; after MAX_FAILS in a row ask for help, and stop if it
-    still fails;
+    where the ball is, without asking for help; stop after GIVE_UP_FAILS in a
+    row;
   - on the real course, localization is checked before every stroke (N6); if
     it fails the person is asked to set the 2D Pose Estimate in RViz.
 
@@ -30,8 +30,7 @@ from collections import namedtuple
 
 from mini_golf.game import course
 
-MAX_FAILS = 2               # failed strokes in a row before asking for help...
-GIVE_UP_FAILS = 3           # ...and before giving up
+GIVE_UP_FAILS = 3           # failed strokes in a row before giving up (no help asked: R5)
 
 GameResult = namedtuple('GameResult', 'result strokes help reason')
 Step = namedtuple('Step', 'action hint message')
@@ -49,7 +48,6 @@ def next_step(result, hint, fails, ask):
     if result in ('miss', 'unsure'):
         return Step('next', hint, '')
     if result == 'stuck':
-        # play_stroke asked the person to move the ball already (if it could)
         return Step('next', None, '') if ask else Step('stop', None, 'the ball is stuck')
     if result == 'not found':
         if not ask:
@@ -59,11 +57,6 @@ def next_step(result, hint, fails, ask):
     if result == 'failed':
         if fails >= GIVE_UP_FAILS:
             return Step('stop', None, f'{fails} failed strokes in a row')
-        if fails >= MAX_FAILS:
-            if not ask:
-                return Step('stop', None, f'{fails} failed strokes in a row')
-            return Step('help', None, f'{fails} strokes in a row failed: check the robot and the ball '
-                                      '(move it somewhere open if it is awkward), then press Enter')
         return Step('next', hint, '')
     if result == 'lined up':                    # a dry run
         return Step('stop', None, 'dry run')
