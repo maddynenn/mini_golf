@@ -161,7 +161,8 @@ def test_depth_at_clips_to_image():
 
 def test_pan_positions_cover_range_right_to_left():
     pans = scan._pan_positions()
-    assert pans[0] == pytest.approx(scan.PAN_MIN)                    # right first
+    assert pans[0] == pytest.approx(scan.SCAN_PAN_START)             # right first...
+    assert -2.0 < scan.SCAN_PAN_START < -1.2                         # ...beside the robot, not behind
     assert pans[-1] == pytest.approx(scan.PAN_MAX)
     steps = [b - a for a, b in zip(pans, pans[1:])]
     assert all(0 < s <= scan.PAN_STEP + 1e-9 for s in steps)

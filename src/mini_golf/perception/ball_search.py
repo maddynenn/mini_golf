@@ -1,11 +1,12 @@
 """Ball search: look around the room with the head camera until the ball is found.
 
 ball_detector.find_ball() only sees what the camera is pointed at right now.
-scan_for_ball() sweeps the head through a grid of pan/tilt poses (pan covers
-about 310 degrees, three tilts cover near, mid and far floor), calling
+scan_for_ball() sweeps the head through a grid of pan/tilt poses (pan from
+the robot's right, ~90 degrees, round to its left, not behind it; three tilts
+cover near, mid and far floor), calling
 find_ball() at each one. A hit is confirmed on a couple more frames before it
 is trusted. If the whole sweep finds nothing, the base turns 90 degrees (to
-cover the head's blind spot) and sweeps again.
+see behind) and sweeps again.
 
 Test it on its own with scripts/run_scan.py. From other code (after
 ball_detector.setup(node) and navigation.goal.setup(node)):
@@ -38,6 +39,8 @@ from mini_golf.perception import ball_detector
 
 # --- Head sweep ---
 PAN_MIN, PAN_MAX = -3.9, 1.5   # rad, joint_head_pan limits (stretch_description URDF)
+SCAN_PAN_START = -1.6          # rad (~90 deg right): the sweep starts here, not at PAN_MIN
+                               # (that is behind the robot); behind is seen after a base turn
 PAN_STEP = 0.8                 # rad (~46 deg) max between pans; camera FOV ~69 deg, so views overlap
 # Head camera is ~1.3 m up. Tilt -1.1 sees floor ~0.4-1.2 m away, -0.75 ~0.8-2.6 m,
 # -0.45 ~1.4 m to the far wall.
@@ -106,10 +109,11 @@ def _sweep_head(node, exclude=()):
 
 
 def _pan_positions():
-    """Evenly spaced pans from PAN_MIN to PAN_MAX, at most PAN_STEP apart: the
-    sweep goes right to left (pan is positive to the left)."""
-    n = math.ceil((PAN_MAX - PAN_MIN) / PAN_STEP)
-    return [PAN_MIN + k * (PAN_MAX - PAN_MIN) / n for k in range(n + 1)]
+    """Evenly spaced pans from SCAN_PAN_START (right of the robot) to PAN_MAX
+    (left), at most PAN_STEP apart: the sweep goes right to left (pan is
+    positive to the left)."""
+    n = math.ceil((PAN_MAX - SCAN_PAN_START) / PAN_STEP)
+    return [SCAN_PAN_START + k * (PAN_MAX - SCAN_PAN_START) / n for k in range(n + 1)]
 
 
 def _fresh_frames(node, timeout=FRAME_TIMEOUT):
