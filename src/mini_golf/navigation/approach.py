@@ -36,6 +36,21 @@ wasn't the ball (the robot drove back and forth, and once over the ball):
     approach started;
   - every look and move is kept (AlignResult.steps) for the game log.
 
+After R3 (2026-12-07): the last translate brings the ball in under the tucked
+arm, and the robot-body mask (rightly) hides it, so the next look saw nothing
+and the approach stopped. Now a look that finds no ball, where the ball should
+be inside the body mask (ball_detector.hidden_by_body), carries on with the
+ball predicted from the last look that saw it and odometry since then
+(predict_ball): the corrections and the blind move then use that. Only while the
+base has moved at most MAX_HIDDEN_TRAVEL since the ball was last seen; a ball
+missing where the camera would see it still ends the approach.
+
+And (R3, the same day): a look that finds nothing near where the ball should
+be, but sees one ball-like thing elsewhere in the picture (_elsewhere), trusts
+the camera: it takes that as the ball and goes on from there (it is logged, and
+the next looks expect it there). Only with several ball-like things in view, or
+none (and the ball not hidden by the body), does the look end the approach.
+
 Base moves are the driver's relative translate_mobile_base / rotate_mobile_base
 in position mode (move_to_pose), not cmd_vel: no controller to tune, and
 odometry is good over these short moves. The arm is out to the side but tucked
@@ -65,6 +80,9 @@ MAX_JUMP = 0.15                     # m: later looks take a ball this close to w
 MAX_TRAVEL = 0.80                   # m: the moves may not take the base further than this
                                     # from where the approach started (the pre-impact pose
                                     # is ~0.3 m ahead of staging, plus Nav2's error)
+MAX_HIDDEN_TRAVEL = 0.40            # m: how far the base may move on odometry alone while
+                                    # the ball is hidden by the robot's body (one translate
+                                    # is at most MAX_TRANSLATE)
 MEASURE_FRAMES = 5
 SETTLE = 0.5                        # s after a move before measuring
 
@@ -76,11 +94,14 @@ Correction = namedtuple('Correction', 'kind value reason')
 AlignResult = namedtuple('AlignResult', 'ok reason ball extension yaw_error along side '
                                         'iterations blind_commanded blind_moved steps',
                          defaults=((),))
-# ball: the last camera measurement (base_link) before the blind move; along,
+# ball: the last camera measurement (base_link) before the blind move (or, if the
+# robot's body hid the ball at the last looks, where odometry puts it); along,
 # side: its errors then (m); yaw_error: rad; blind_commanded / blind_moved: the
 # blind move asked and as measured by odometry (m, along the heading; None if not made).
 # steps: per look, a dict: the robot's odometry pose, the ball seen (base_link) or
-# None, the heading error, the extension, and the correction chosen.
+# None, the heading error, the extension, and the correction chosen; a look where
+# the body hid the ball also has hidden=True, predicted (base_link) and
+# travel_since_seen (m).
 
 
 def errors(ball_base, extension, club_model, ahead=PRE_IMPACT_AHEAD):
@@ -145,6 +166,17 @@ def wrap(a):
     return math.atan2(math.sin(a), math.cos(a))
 
 
+def predict_ball(ball_base, pose_then, pose_now):
+    """Where a still ball seen at ball_base (base_link) from the odometry pose
+    pose_then ((x, y, yaw)) is in base_link from pose_now."""
+    c, s = math.cos(pose_then[2]), math.sin(pose_then[2])
+    wx = pose_then[0] + c * ball_base[0] - s * ball_base[1]
+    wy = pose_then[1] + s * ball_base[0] + c * ball_base[1]
+    c, s = math.cos(pose_now[2]), math.sin(pose_now[2])
+    dx, dy = wx - pose_now[0], wy - pose_now[1]
+    return (c * dx + s * dy, -s * dx + c * dy)
+
+
 # --- With ROS ---
 
 def _odom(node):
@@ -166,6 +198,27 @@ def _measure(node, hint_base, radius, exclude=()):
     m = ball_detector.measure_ball(node, frame='base_link', n=MEASURE_FRAMES, exclude=exclude,
                                    near=hint_base, near_radius=radius)
     return None if m is None else (m.x, m.y)
+
+
+def _elsewhere(node, exclude):
+    """(the one ball-like thing in view, (x, y) in base_link, or None; every
+    candidate place) for a look that found nothing where the ball should be."""
+    from mini_golf.perception import ball_detector
+    try:
+        return ball_detector.sole_ball(node, 'base_link', n=MEASURE_FRAMES, exclude=exclude)
+    except Exception as e:
+        node.get_logger().warn(f'approach: could not look for the ball elsewhere: {e}')
+        return None, []
+
+
+def _hidden(node, point_base):
+    """True if a ball at point_base (base_link) is behind the robot-body mask now."""
+    from mini_golf.perception import ball_detector
+    try:
+        return ball_detector.hidden_by_body(node, point_base, 'base_link')
+    except Exception as e:
+        node.get_logger().warn(f'approach: could not check the robot-body mask: {e}')
+        return False
 
 
 def _candidates(node, exclude):
@@ -242,6 +295,7 @@ def align(node, shot_yaw, frame, ball_hint, club_model=None, ahead=PRE_IMPACT_AH
     hint = (c * dx + s * dy, -s * dx + c * dy)                # in base_link
     radius = FIRST_LOOK_RADIUS
     last = None
+    seen = None                 # (ball in base_link, odometry pose) at the last look that saw it
     for i in range(1, MAX_ITERATIONS + 1):
         base_excl = _exclusions_in_base(node, exclude, frame)
         ball = _measure(node, hint, radius, base_excl)
@@ -249,11 +303,49 @@ def align(node, shot_yaw, frame, ball_hint, club_model=None, ahead=PRE_IMPACT_AH
         step = {'look': i, 'time': time.time(), 'odom': pose, 'expected': hint, 'radius': radius,
                 'ball': ball, 'candidates': _candidates(node, base_excl), 'head': _head(node)}
         if ball is None:
+            # Not where it should be: if the camera sees the one ball-like thing
+            # somewhere else, trust the camera.
+            sole, places = _elsewhere(node, base_excl)
+            step['elsewhere'] = [list(p) for p in places]
+            if sole is not None:
+                off = math.dist(sole, hint)
+                ball = sole
+                step.update(ball=sole, seen_elsewhere=True, off_expected=off)
+                log.warn(f'approach {i}: the ball is at ({sole[0]:.3f}, {sole[1]:.3f}) in base_link, '
+                         f'{off * 100:.0f} cm from where it should be; using what the camera sees')
+        if ball is not None:
+            seen = (ball, pose)
+        elif seen is not None:
+            # Not seen: if it should be behind the robot's own body (the tucked arm),
+            # go on with where odometry puts it since it was last seen.
+            predicted = predict_ball(seen[0], seen[1], pose)
+            travel = math.hypot(pose[0] - seen[1][0], pose[1] - seen[1][1])
+            if _hidden(node, predicted):
+                if travel <= MAX_HIDDEN_TRAVEL:
+                    ball = predicted
+                    step.update(hidden=True, predicted=predicted, travel_since_seen=travel)
+                    log.info(f'approach {i}: the ball is hidden by the robot\'s body; using where '
+                             f'odometry puts it, ({predicted[0]:.3f}, {predicted[1]:.3f}) in base_link '
+                             f'({travel * 100:.1f} cm moved since it was last seen)')
+                else:
+                    step.update(hidden=True, predicted=predicted, travel_since_seen=travel)
+                    steps.append(step)
+                    if on_look is not None:
+                        on_look(step, base_excl)
+                    why = (f'the ball is hidden by the robot\'s body and the base has moved '
+                           f'{travel * 100:.0f} cm since it was last seen (at most '
+                           f'{MAX_HIDDEN_TRAVEL * 100:.0f} cm on odometry alone)')
+                    log.error(f'approach {i}: {why}')
+                    return result(False, why, last, iterations=i)
+        if ball is None:
             steps.append(step)
             if on_look is not None:
                 on_look(step, base_excl)
             why = (f'no ball within {radius * 100:.0f} cm of where it should be '
                    f'({hint[0]:.2f}, {hint[1]:.2f} in base_link)')
+            if len(step['elsewhere']) > 1:
+                why += (', and ' + str(len(step['elsewhere'])) + ' ball-like things elsewhere: ' +
+                        ', '.join(f'({p[0]:.2f}, {p[1]:.2f})' for p in step['elsewhere']))
             log.error(f'approach {i}: {why}')
             return result(False, f'the ball isn\'t where it should be: {why}', last, iterations=i)
         last, hint, radius = ball, ball, MAX_JUMP

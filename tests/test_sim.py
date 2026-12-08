@@ -278,3 +278,15 @@ def test_game_plays_strokes_until_the_pin_is_touched():
 def test_game_one_stroke():
     code, out = _game('stroke_open', '--target', '2.5', '0.0', '--one-stroke')
     assert 'after 1 stroke(s)' in out and 'Game: stroke 2' not in out, out[-2000:]
+
+
+def test_stroke_replans_when_the_pre_swing_check_finds_a_box_the_first_look_missed():
+    """R4: the lidar sees the box only from close by; the pre-swing check finds it in
+    the swing arc, the stroke adds the lidar's view from there, plans again and swings
+    from the new stance (never touching the ball)."""
+    code, out = sim_run('--speed', '3', '--scenario', 'stroke_close_box', 'run_stroke.py', '--target',
+                        '2.5', '0.4', '--no-ask', timeout=590)
+    assert code == 0, out[-2000:]
+    assert 'something is in the swing arc' in out and 're-plan 1 of' in out, out[-2000:]
+    assert out.count('pre-swing check: ok') >= 1, out[-2000:]
+    assert 'Stroke 1: FAILED' not in out and 'base touched ball' not in out, out[-2000:]

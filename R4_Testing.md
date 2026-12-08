@@ -179,6 +179,15 @@ short of it. Tape where it stopped.
 - **Expect:** the planned shots go round the box (not through it), and the
   drive goes round the ball. If the stance check refuses every direction, it
   says so and stops: write it down.
+- **If the box is closer than the first look showed** (its far side can't be
+  seen from the cross): with the club lowered, `pre-swing check: N lidar
+  returns in the swing arc ...`, the club rises and tucks, then `stroke:
+  something is in the swing arc: the lidar's view from here adds N obstacle
+  cells to the map; planning again ... (re-plan 1 of 2)`, new `shot 1: ...`
+  lines and a new `staging: driving to ...`: it lines up again and swings.
+  After 2 re-plans it stops (`... something is still in the swing arc`). With
+  no direction left it says `No shot: ... stuck` and asks for the ball to be
+  moved. Note which happened, and tape where it stood for the swing.
 
 **E. The ball by a wall (10 min).** Put the ball ~5 cm from a wall (or the
 box's side), ~1.2 m ahead-right of the robot, and the pin 2 m from it in the
@@ -355,6 +364,7 @@ as it goes, so a Ctrl-C or a crash keeps everything up to then.
 | `NN_*.png` | Pictures: the pin, the ball and the other ball-like things, every look of the approach, the plan on the obstacle map, the stance |
 | `NN_obstacles.npz` | The obstacle map each stroke planned on |
 | `NN_preswing_lidar.json` | The lidar scan the pre-swing check used |
+| `NN_obstacles_replanK.npz`, `NN_plan_replanK.png`, `NN_preswing_lidar_replanK.json` | After the pre-swing check found something in the swing arc: the map with the lidar's view from there added, the new plan, and the next pre-swing check's scan (K = 1, 2) |
 
 `game.json` holds:
 - the arguments;

@@ -211,7 +211,10 @@ def lidar_ranges(world):
     with np.errstate(divide='ignore', invalid='ignore'):
         for t in ((x0 - ox) / dx, (x1 - ox) / dx, (y0 - oy) / dy, (y1 - oy) / dy):
             best = np.where((t > 0) & (t < best), t, best)
-    circles = [(bx, by, br) for bx, by, br, bh in snap['boxes'] if bh > rm.LASER[2, 3]]
+    far = [b for b in snap.get('close_boxes', ())
+           if math.hypot(b[0] - ox, b[1] - oy) - b[2] > snap.get('close_range', 0.0)]
+    circles = [(bx, by, br) for bx, by, br, bh in snap['boxes']
+               if bh > rm.LASER[2, 3] and (bx, by, br, bh) not in far]
     if snap['pin'] is not None:
         circles.append((snap['pin'][0], snap['pin'][1], pin_radius(rm.LASER[2, 3])))
     for cx, cy, r in circles:
