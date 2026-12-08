@@ -2239,3 +2239,34 @@ Note strokes per game and every help request, with its cause.
   ball-like thing trusted, the pre-swing check ignoring the club's shaft, the
   stroke re-planning when the swing arc is blocked). Two more one-hour
   sessions: R5 (test-room games), R6 (the course).
+- 2026-12-08: R4 fixes before R5 (branch `gp-r5-fixes`):
+  - **Decoys** (`perception/decoys.py`): ball-like things seen while the ball
+    is known are remembered for the game and excluded from every later
+    detection: the stroke's first look, a look along the shot just before the
+    downswing, and each hit-check roll. Nothing is learned within 25 cm of the
+    pin. Things seen there before the shot are kept as **pin slivers**: the
+    tracker ignores them and the hit judgement doesn't count them.
+  - With several ball-like things in view and a person there, the stroke asks
+    which is the ball (and learns the others).
+  - **Tracking from impact**: `arm.move_and_measure(on_pass=)` fires when the
+    wrist passes the ball. The tracker starts then, in a thread, and the head
+    follows once the downswing is over. R4's tracking began ~2 s after impact,
+    when the ball had rolled 0.7-1.9 m.
+  - **Tracker limits**: no detection beyond the shot's reach (its calibrated
+    roll + 0.5 m), and a predicted rest is kept within it. Stop detection works
+    at the robot's 2.5-3.5 frames/s (3 points over 1 s within 1.5 s: R4 waited
+    the 30 s timeout every time).
+  - **Next hint**: the planned rest if the track's is out of reach.
+  - **Hit judgement**: the running median smooths the track's ends; a stretch
+    faster than 3 m/s is a jump, not a path; a path hit needs 3 points (R4's
+    false hit is a test).
+  - **`run_hit_check.py`**: takes the ball nearest where it was put (within
+    0.5 m) and learns the rest as decoys.
+  - **`base.stop_base`**: returns quietly after a Ctrl-C.
+  - **Terminal**: `ros_utils.floor_pose` replaces HelloNode's
+    `get_robot_floor_pose_xya`, which printed a 4x4 matrix on every call (the
+    trace, the driving, the approach). Every script's logger is a
+    `ros_utils.QuietLogger`: routine lines (`move_to_pose:`, `Moving:`,
+    `find_ball:`, `scan: looking at`, runner-up shots) go to the run's
+    `log.txt` and `output/logs/<time>_<script>.log` but not the terminal.
+  - Sim scenarios `stroke_tape`, `hit_check_tape`.

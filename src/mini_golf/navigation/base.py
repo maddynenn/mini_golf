@@ -14,6 +14,7 @@ from geometry_msgs.msg import Twist
 import hello_helpers.hello_misc as hm
 
 from mini_golf.navigation import drive_guard, goal
+from mini_golf.ros_utils import floor_pose
 
 TURN_SPEED = 0.4               # rad/s, max speed for turn_in_place
 
@@ -28,11 +29,11 @@ def turn_in_place(node, angle, timeout=30.0):
     node.switch_to_navigation_mode()
     time.sleep(1.0)
 
-    (_, _, prev), _ = node.get_robot_floor_pose_xya()
+    (_, _, prev), _ = floor_pose(node)
     turned = 0.0
     start = time.time()
     while abs(angle - turned) > 0.05 and time.time() - start < timeout:
-        (_, _, a), _ = node.get_robot_floor_pose_xya()
+        (_, _, a), _ = floor_pose(node)
         turned += hm.angle_diff_rad(a, prev)
         prev = a
         err = angle - turned
@@ -45,17 +46,24 @@ def turn_in_place(node, angle, timeout=30.0):
 
 
 def stop_base(node):
-    """Keep sending stop commands until the base has really stopped."""
+    """Keep sending stop commands until the base has really stopped. After a
+    Ctrl-C ROS is already shut down and nothing can be sent (R4: that raised a
+    second error over the first); the driver stops the base by itself when
+    velocity commands stop coming, so then this just returns."""
     for _ in range(20):                      # about 1 second of stop messages
-        node.nav_cmd_vel.publish(Twist())
+        try:
+            node.nav_cmd_vel.publish(Twist())
+        except Exception as e:               # rclpy's context is gone (Ctrl-C)
+            print(f'stop_base: ROS is shut down ({type(e).__name__}); the driver stops the base itself')
+            return
         time.sleep(0.05)
 
-    (px, py, pa), _ = node.get_robot_floor_pose_xya()
+    (px, py, pa), _ = floor_pose(node)
     start = time.time()
     while time.time() - start < 10.0:
         node.nav_cmd_vel.publish(Twist())
         time.sleep(0.3)
-        (x, y, a), _ = node.get_robot_floor_pose_xya()
+        (x, y, a), _ = floor_pose(node)
         if math.hypot(x - px, y - py) < 0.002 and abs(a - pa) < 0.002:
             node.get_logger().info('Base stopped')
             return

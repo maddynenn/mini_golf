@@ -41,6 +41,8 @@ from mini_golf.game import course, preswing, shot, shot_planner
 from mini_golf.game.shot_model import MODEL
 
 StrokeResult = namedtuple('StrokeResult', 'result ball hint reason')
+REACH_MARGIN = 0.5          # m beyond the shot's calibrated roll: the farthest the ball can be
+DECOY_LOOK_FRAMES = 3       # frames of the look along the shot before the downswing
 REPLAN_SHIFT = 0.25         # m: if the close look moves the ball more than this, re-plan the shot
 MAX_REPLANS = 2             # re-plans after the pre-swing check finds something in the swing arc
 REFRESH_SECONDS = 1.5       # s of lidar scans added to the map before a re-plan
@@ -104,11 +106,12 @@ def locate_pin(node, target, frame):
     return (est.x, est.y), est
 
 
-def find_ball_in_view(node, frame, hint, exclude):
+def find_ball_in_view(node, frame, hint, exclude, ask=False):
     """(ball (x, y) or None, why not, the candidates seen [(x, y, count)]). With
     hint (a rough position a person gave), the ball nearest it within
     VERIFY_RADIUS; without, the one ball-like thing in view (searching if there
-    is none; refusing if there are several)."""
+    is none). With several: if ask, the person says which (the others are then
+    remembered as decoys by the caller); else it refuses."""
     from mini_golf.perception import ball_detector, ball_search, head
     log = node.get_logger()
     if hint is not None:
@@ -134,6 +137,17 @@ def find_ball_in_view(node, frame, hint, exclude):
             return None, 'ball not confirmed after the search', []
     if len(cands) > 1:
         listed = ', '.join(f'({c[0]:.2f}, {c[1]:.2f})' for c in cands)
+        if ask:
+            from mini_golf.game import help
+            numbered = ', '.join(f'{i}: ({c[0]:.2f}, {c[1]:.2f})' for i, c in enumerate(cands, 1))
+            answer = help.ask_for_help(
+                node, f'{len(cands)} ball-like things in view ({numbered}, in {frame}: x ahead, y left '
+                      'of where the robot started). Type the number of the ball, or s to stop',
+                choices=[str(i) for i in range(1, len(cands) + 1)] + ['s'])
+            if answer not in (None, 's'):
+                c = cands[int(answer) - 1]
+                log.info(f'Ball: ({c[0]:.2f}, {c[1]:.2f}), as the person said')
+                return (c[0], c[1]), '', cands
         return None, (f'{len(cands)} ball-like things in view: {listed}. Take away the ones that '
                       'aren\'t the ball, or say which it is'), cands
     return (cands[0][0], cands[0][1]), '', cands
@@ -175,6 +189,29 @@ def remeasure_ball(node, frame, ball, exclude):
         listed = ', '.join(f'({c[0]:.2f}, {c[1]:.2f})' for c in cands)
         return None, f'{far}, and {len(cands)} ball-like things are in view: {listed}'
     return None, far
+
+
+def learn_decoys(node, rec, places, ball, exclude, pin=None):
+    """Remember the places [(x, y, ...)] that aren't the ball as decoys, and add
+    them to exclude (a list, changed in place: the detection that uses it
+    ignores them from now on)."""
+    from mini_golf.perception import decoys
+    added = decoys.remember(node, places, ball, pin)
+    if added:
+        exclude += decoys.exclusions(node)[-len(added):]
+        rec.event('decoys', added=added, known=decoys.known(node))
+    return added
+
+
+def next_hint(track, ball, expected_rest, max_reach):
+    """The hint for finding the ball after the shot: the track's, unless the
+    track ended far from anywhere the shot could have sent it (it locked onto
+    something else); then the planned rest, widened."""
+    from mini_golf.perception import ball_search
+    h = ball_search.hint_from_track(track)
+    if expected_rest is None or math.dist(h.rest, ball) <= max_reach:
+        return h
+    return ball_search.Hint(tuple(expected_rest), None, max(h.spread, 0.5))
 
 
 def picture(node, rec, name, frame, ball=None, candidates=(), expected=None, pin=None):
@@ -238,13 +275,15 @@ def play_stroke(node, target, frame, rec, hint=None, given_ball=None, ask=True, 
             next_hint = ball_search.Hint(tuple(ball), None, ball_search.MIN_SPREAD)
         return StrokeResult(result, ball, next_hint, reason)
 
-    # 1. the pin
+    # 1. the pin (and the decoys remembered from earlier strokes: perception/decoys.py)
+    from mini_golf.perception import decoys
     exclude, pin = [], tuple(target)
     if use_pin:
         pin, est = locate_pin(node, target, frame)
         exclude = [ball_detector.pin_exclusion(pin[0], pin[1], course.TARGET_SHAPE)]
         rec.update(pin=pin, pin_estimate=est)
         picture(node, rec, 'pin', frame, pin=pin)
+    exclude += decoys.exclusions(node)
 
     # 2. the ball
     if hint is not None:
@@ -252,11 +291,12 @@ def play_stroke(node, target, frame, rec, hint=None, given_ball=None, ask=True, 
         rec.update(search=found)
         ball, why, cands = found.ball, f'not found ({found.how})', []
     else:
-        ball, why, cands = find_ball_in_view(node, frame, given_ball, exclude)
+        ball, why, cands = find_ball_in_view(node, frame, given_ball, exclude, ask=ask)
     rec.update(ball=ball, candidates=cands)
     picture(node, rec, 'ball', frame, ball=ball, candidates=cands, expected=given_ball, pin=pin)
     if ball is None:
         return done('not found', None, why, hint)
+    learn_decoys(node, rec, cands, ball, exclude, pin)
 
     # 3. the shot
     number = rec.data["strokes"][-1]["number"]
@@ -322,12 +362,15 @@ def play_stroke(node, target, frame, rec, hint=None, given_ball=None, ask=True, 
     rec.track(track)
 
     # 7. the judgement
-    j = hit.check_hit(node, track, pin, course.TARGET_SHAPE, frame, exclude, ask=ask)
+    from mini_golf.perception import decoys
+    j = hit.check_hit(node, track, pin, course.TARGET_SHAPE, frame, exclude, ask=ask,
+                      slivers=decoys.pin_slivers(node))
     rec.update(judgement=j._asdict())
     rest = track.predicted_rest
-    next_hint = ball_search.hint_from_track(track)
+    reach = MODEL.distance(chosen.speed) + REACH_MARGIN
+    hint_next = next_hint(track, ball, getattr(chosen, 'expected_rest', None), reach)
     picture(node, rec, 'after', frame, ball=rest if track.status == 'stopped' else None, pin=pin)
-    return done(j.result, rest, j.reason, next_hint)
+    return done(j.result, rest, j.reason, hint_next)
 
 
 def _attempt(node, rec, log, frame, pin, exclude, grid, plan, swing_shot, done, state):
@@ -340,7 +383,7 @@ def _attempt(node, rec, log, frame, pin, exclude, grid, plan, swing_shot, done, 
     ball = state['ball']
     from mini_golf.manipulation import swing
     from mini_golf.navigation import approach, goal
-    from mini_golf.perception import tracker
+    from mini_golf.perception import ball_detector, decoys, tracker
 
     # 4. the drive: the best shot whose staging pose the robot can get to
     chosen = None
@@ -396,11 +439,44 @@ def _attempt(node, rec, log, frame, pin, exclude, grid, plan, swing_shot, done, 
     if not swing_shot:
         return None, done('lined up', ball, 'dry run: no swing')
 
-    # 6. the swing, with the head aimed along the shot and the ball tracked
+    # 6. the swing, with the head aimed along the shot and the ball tracked from
+    # the moment the club passes it (R4: tracking began ~2 s late)
+    import threading
     tracks = []
+    tracking = {}
+    reach = MODEL.distance(chosen.speed) + REACH_MARGIN
+
+    def aim():
+        tracker.aim_before_swing(node, ball, chosen.direction, frame)
+        # what the camera sees along the shot that isn't the ball: never track it
+        try:
+            cands = ball_detector.ball_candidates(node, frame, n=DECOY_LOOK_FRAMES, exclude=exclude)
+            learn_decoys(node, rec, cands, ball, exclude, pin)
+        except Exception as e:
+            log.warn(f'stroke: no decoy look ({e})')
+
+    def start_tracking():
+        ready = threading.Event()
+
+        def run():
+            try:
+                tracking['track'] = tracker.track_shot(node, ball, frame, exclude, decel=MODEL.decel,
+                                                       max_reach=reach, head_ready=ready,
+                                                       ignore=decoys.pin_slivers(node))
+            except BaseException as e:           # re-raised in follow()
+                tracking['error'] = e
+        th = threading.Thread(target=run, daemon=True)
+        tracking.update(thread=th, ready=ready)
+        th.start()
 
     def follow():
-        t = tracker.track_shot(node, ball, frame, exclude, decel=MODEL.decel)
+        if 'thread' not in tracking:             # the impact wasn't seen: start now
+            start_tracking()
+        tracking['ready'].set()                  # the arm has stopped: the head may follow
+        tracking['thread'].join()
+        if 'error' in tracking:
+            raise tracking['error']
+        t = tracking.get('track')
         tracks.append(t)
         return t
 
@@ -414,8 +490,7 @@ def _attempt(node, rec, log, frame, pin, exclude, grid, plan, swing_shot, done, 
     result = swing.swing(node, check=preswing.make_check(node, r, on_scan=logged), speed=chosen.speed,
                          measure=True,
                          extension=r.extension,
-                         before_downswing=lambda: tracker.aim_before_swing(node, ball, chosen.direction, frame),
-                         after_downswing=follow)
+                         before_downswing=aim, at_impact=start_tracking, after_downswing=follow)
     rec.update(swung=result.swung, motion=result.motion)
     if not result.swung:
         if arc_blocked(checked):

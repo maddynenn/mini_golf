@@ -62,6 +62,7 @@ import time
 from collections import namedtuple
 
 from mini_golf.game.shot import PRE_IMPACT_AHEAD
+from mini_golf.ros_utils import floor_pose
 
 YAW_TOL = math.radians(0.5)         # rad
 ALONG_TOL = 0.01                    # m, ball to PRE_IMPACT_AHEAD in front of the club head
@@ -180,7 +181,7 @@ def predict_ball(ball_base, pose_then, pose_now):
 # --- With ROS ---
 
 def _odom(node):
-    x, y, a = node.get_robot_floor_pose_xya()[0]
+    x, y, a = floor_pose(node)[0]
     return float(x), float(y), float(a)
 
 

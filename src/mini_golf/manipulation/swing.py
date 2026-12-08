@@ -125,20 +125,26 @@ def clamp_speed(node, speed):
     return clamped
 
 
-def downswing(node, speed=DOWNSWING_SPEED, acceleration=DOWNSWING_ACCEL, measure=False):
+def downswing(node, speed=DOWNSWING_SPEED, acceleration=DOWNSWING_ACCEL, measure=False,
+              at_impact=None):
     """Swing the wrist from the backswing through the ball to IMPACT_YAW.
 
     speed (rad/s) and acceleration (rad/s^2): None = the driver's default.
     measure=True records the wrist's motion from /joint_states and returns
     arm.motion_summary() (speed_at = speed at the impact angle); else None.
+    at_impact: called (no arguments) when the wrist passes the ball
+    (arm.WRIST_YAW_OUT; measure=True), or just before the move otherwise.
     """
     speed = clamp_speed(node, speed)
     pose = {'joint_wrist_yaw': IMPACT_YAW}
     if not measure:
+        if at_impact is not None:
+            at_impact()
         move(node, pose, velocity=speed, acceleration=acceleration, min_lift=SWING_MIN_LIFT)
         return None
     samples = arm.move_and_measure(node, 'joint_wrist_yaw', IMPACT_YAW, velocity=speed,
-                                   acceleration=acceleration, min_lift=SWING_MIN_LIFT)
+                                   acceleration=acceleration, min_lift=SWING_MIN_LIFT,
+                                   on_pass=None if at_impact is None else (arm.WRIST_YAW_OUT, at_impact))
     time.sleep(SETTLE_TIME)
     motion = arm.motion_summary(samples, through=arm.WRIST_YAW_OUT)
     fmt = lambda v, unit: 'n/a' if v is None else f'{v:.2f} {unit}'   # noqa: E731
@@ -158,7 +164,7 @@ def follow_through(node):
 
 
 def swing(node, check=None, speed=DOWNSWING_SPEED, acceleration=DOWNSWING_ACCEL, measure=False,
-          before_downswing=None, after_downswing=None, extension=None):
+          before_downswing=None, after_downswing=None, extension=None, at_impact=None):
     """Full swing. Assumes the robot is already lined up with the ball.
 
     check: optional function called with the club lowered just before the
@@ -167,7 +173,8 @@ def swing(node, check=None, speed=DOWNSWING_SPEED, acceleration=DOWNSWING_ACCEL,
     before_downswing / after_downswing: optional functions (no arguments) run
     just before and just after the downswing, while the arm is still.
     extension: the arm extension to swing at (default ARM_EXTENSION; N4 picks one
-    to reach the ball). Returns a SwingResult (swung, motion, after).
+    to reach the ball). at_impact: see downswing() (e.g. start tracking there).
+    Returns a SwingResult (swung, motion, after).
     """
     get_ready(node, extension=extension)
     backswing(node)
@@ -177,7 +184,7 @@ def swing(node, check=None, speed=DOWNSWING_SPEED, acceleration=DOWNSWING_ACCEL,
         return SwingResult(False, None, None)
     if before_downswing is not None:
         before_downswing()
-    motion = downswing(node, speed, acceleration, measure)
+    motion = downswing(node, speed, acceleration, measure, at_impact)
     after = after_downswing() if after_downswing is not None else None
     follow_through(node)
     return SwingResult(True, motion, after)
