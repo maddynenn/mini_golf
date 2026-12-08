@@ -1993,6 +1993,32 @@ runs in the tarball are simulator runs on the robot's computer (no
 The R4 data: branch `r4-results` (`r4_output_20261207.tgz`), merged. The sheet
 wasn't filled in.
 
+**The far look's offset (analysed 2026-12-08).** Every robot run's first look
+and re-measure, against the approach's close looks (~0.9 m, head on the ball,
+taken as the truth):
+
+| Runs | Depth | First look | Re-measure (head on the ball) |
+|---|---|---|---|
+| 6 (14:51, 14:53, 15:44, 16:35, 16:41, 16:59) | unaligned (`depth/image_rect_raw`) | 10-23 cm, sometimes another place | 10-25 cm |
+| 13, ball 22-37 deg off the picture's centre | aligned | ~7 cm too close, 4-10 cm to the left (1.7-1.8 m); ~5 / ~3 cm at 1.2 m | within 1.2 cm |
+| 2, ball 11-14 deg off centre | aligned | 3.6-5.5 cm | within 1.2 cm |
+
+- **Unaligned depth** was a startup race. `ball_detector.setup` listed the
+  topics a few ms after the node started, before ROS discovery had found the
+  camera, so it fell back to the unaligned depth for the whole run (logged
+  `... is not published` at 0.01 s, though detection then worked). It caused
+  the 41 cm "remeasure" jump, both "ball lost after staging" runs, and the
+  stroke stopped by the 0.8 m travel limit. Fixed: `setup` waits up to 10 s
+  for the colour and aligned-depth topics, and says loudly if it must use
+  unaligned depth.
+- **Off-centre error**: it grows with how far the ball is from the picture's
+  centre and with range. It isn't a tilt or height error, which would show
+  in the centred measurements too. It's probably the lens's distortion or the
+  depth-to-colour alignment near the edges. Fixed in use, not at the source:
+  the stroke points the head at the ball and measures again before planning
+  (`stroke.centred`).
+
+
 ### R5 and R6 (one hour each)
 
 R5: full games in the test room (`play.py`), after the R4 fixes. R6: the WVH
@@ -2270,3 +2296,8 @@ Note strokes per game and every help request, with its cause.
     `find_ball:`, `scan: looking at`, runner-up shots) go to the run's
     `log.txt` and `output/logs/<time>_<script>.log` but not the terminal.
   - Sim scenarios `stroke_tape`, `hit_check_tape`.
+- 2026-12-08: the far look's offset analysed (section 8, R4 results; branch
+  `gp-r5-offset`): a startup race made a third of R4's runs use the unaligned
+  depth (`ball_detector.setup` now waits for discovery); with aligned depth
+  the error grows off the picture's centre, so the stroke measures the ball
+  with the head on it before planning.
