@@ -440,7 +440,8 @@ def _attempt(node, rec, log, frame, pin, exclude, grid, plan, swing_shot, done, 
     shift = math.dist(close, ball)
     from mini_golf.game import feasibility
     new_dir, new_speed = reaim(ball, close, pin, chosen.direction, chosen.speed, chosen.p_hit)
-    st = feasibility.stance(grid, close, new_dir, bias=MODEL.direction_bias)
+    st = feasibility.stance(grid, close, new_dir, bias=MODEL.direction_bias,
+                            arc_grid=feasibility.without_pin(grid, pin))
     log.info(f'Ball re-measured from staging: ({close[0]:.2f}, {close[1]:.2f}), {shift * 100:.0f} cm from the '
              f'first look; shot {math.degrees(chosen.direction):+.1f} -> {math.degrees(new_dir):+.1f} deg, '
              f'{chosen.speed:.2f} -> {new_speed:.2f} rad/s')
@@ -520,7 +521,7 @@ def _attempt(node, rec, log, frame, pin, exclude, grid, plan, swing_shot, done, 
         n = sum(1 for e in rec.data['events'] if e.get('what') == 'replan')
         rec.save_json('preswing_lidar' + (f'_replan{n}' if n else ''), {'points_base_link': pts})
         rec.update(preswing_problems=problems)
-    result = swing.swing(node, check=preswing.make_check(node, r, on_scan=logged), speed=chosen.speed,
+    result = swing.swing(node, check=preswing.make_check(node, r, on_scan=logged, pin=pin, frame=frame), speed=chosen.speed,
                          measure=True,
                          extension=r.extension,
                          before_downswing=aim, at_impact=start_tracking, after_downswing=follow)

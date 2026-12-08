@@ -10,8 +10,8 @@ is, the pin, and the obstacle map. Pure logic (no ROS).
 
 How:
   1. Directions: every COARSE_STEP round the ball whose stance is ok
-     (game/feasibility.stance: room for the base, nothing in the swing arc;
-     the robot faces the direction minus the swing's bias) and with a free run
+     (game/feasibility.stance: room for the base, nothing but the pin in the
+     swing arc; the robot faces the direction minus the swing's bias) and with a free run
      for the ball; plus the direct line to the pin.
   2. Speeds: SPEEDS spread over the calibrated range (game/shot_model.MODEL),
      plus, along the direct line, the speed that rolls to the pin + OVERSHOOT.
@@ -120,6 +120,7 @@ def plan_shot(grid, ball, target, model=None, target_radius=None, params=None, s
     params = ball_model.params_from_model(model) if params is None else params
     rng = np.random.default_rng(seed)
     ball_grid = _ball_grid(grid, target)
+    arc_grid = feasibility.without_pin(grid, target)     # the club may sweep over the pin
     field = feasibility.distance_field(ball_grid, target, target_radius)
     direct = math.atan2(target[1] - ball[1], target[0] - ball[0])
 
@@ -127,7 +128,8 @@ def plan_shot(grid, ball, target, model=None, target_radius=None, params=None, s
     def ok(direction):
         if feasibility.free_run(ball_grid, ball, direction) < feasibility.MIN_FREE_RUN - 1e-9:
             return None
-        st = feasibility.stance(grid, ball, direction, extension, club_model, model.direction_bias)
+        st = feasibility.stance(grid, ball, direction, extension, club_model, model.direction_bias,
+                                arc_grid=arc_grid)
         return st if st.ok else None
     dirs = {}
     n_dirs = int(round(2 * math.pi / COARSE_STEP))
@@ -139,7 +141,8 @@ def plan_shot(grid, ball, target, model=None, target_radius=None, params=None, s
     if not dirs and force:
         forced = 'forced: no direction has room for the robot and the swing'
         def ok(direction):                                       # noqa: F811 (relaxed)
-            return feasibility.stance(grid, ball, direction, extension, club_model, model.direction_bias)
+            return feasibility.stance(grid, ball, direction, extension, club_model, model.direction_bias,
+                                      arc_grid=arc_grid)
         all_dirs = [direct] + [direct + k * COARSE_STEP for k in range(1, n_dirs)]
         run = [d for d in all_dirs
                if feasibility.free_run(ball_grid, ball, d) >= feasibility.MIN_FREE_RUN - 1e-9]

@@ -23,6 +23,11 @@ ok if:
     (game/preswing.py, which uses these margins): R4 (2026-12-07) planned a shot
     whose follow-through passed just inside the check's margins at a box, and
     the check then called the swing off instead of the planner going round it.
+    The pin is left out of this (arc_grid = without_pin(grid, pin)): R5
+    (2026-12-08) the follow-through sweeps the shot line out to ~0.65 m past
+    the ball, so with the pin in the arc no shot within ~0.6 m of the pin could
+    be aimed at it, and the planner nudged the ball sideways instead, stroke
+    after stroke. It stays an obstacle for the base.
 A ball is playable if some direction (of N_DIRECTIONS) has an ok stance and a
 free run of at least MIN_FREE_RUN for the ball (not straight into a wall).
 """
@@ -48,6 +53,9 @@ SWEEP_ANGLE_MARGIN = math.radians(15)   # rad past the follow-through
 ARC_STEP = math.radians(5)  # rad between the sampled club angles
 N_DIRECTIONS = 36
 MIN_FREE_RUN = 0.30         # m the ball must be able to roll before reaching an obstacle
+PIN_ARC_IGNORE = 0.16       # m round the pin left out of the swing-arc checks: its widest
+                            # radius (6 cm) + the lidar's estimate and marks being off
+                            # (R5: the pin's cells were ~6 cm from its estimate) + a cell
 
 Stance = namedtuple('Stance', 'ok pose problems')
 Playability = namedtuple('Playability', 'ok directions why')
@@ -88,8 +96,20 @@ def arc_points(pose, extension=None, club_model=None, from_yaw=None, to_yaw=None
     return pts
 
 
-def stance(grid, ball, direction, extension=None, club_model=None, bias=None):
-    """Stance for sending the ball at ball ((x, y)) in direction (rad)."""
+def without_pin(grid, pin, radius=PIN_ARC_IGNORE):
+    """A copy of grid with the pin ((x, y), or None: unchanged) left out, for the
+    swing-arc check (stance's arc_grid)."""
+    if pin is None:
+        return grid
+    g = grid.copy()
+    g.ignore_disc(pin[0], pin[1], radius)
+    return g
+
+
+def stance(grid, ball, direction, extension=None, club_model=None, bias=None, arc_grid=None):
+    """Stance for sending the ball at ball ((x, y)) in direction (rad). arc_grid:
+    the grid for the swing-arc check (default grid; without_pin(grid, pin) to
+    let the club sweep over the pin); the base is checked on grid."""
     from mini_golf.manipulation import swing
     extension = swing.ARM_EXTENSION if extension is None else extension
     _, _, head = _club(extension, club_model)
@@ -103,8 +123,9 @@ def stance(grid, ball, direction, extension=None, club_model=None, bias=None):
             problems.append(f'no room for the base at the {name}')
     if not problems and not grid.segment_clear(staging[:2], pose[:2], ROBOT_RADIUS):
         problems.append('something between the staging and shot poses')
+    arc_grid = grid if arc_grid is None else arc_grid
     blocked = [p for p in arc_points(pose, extension, club_model)
-               if grid.distance_to_obstacle(*p) < CLUB_MARGIN]
+               if arc_grid.distance_to_obstacle(*p) < CLUB_MARGIN]
     if blocked:
         problems.append(f'an obstacle in the swing arc (near ({blocked[0][0]:.2f}, {blocked[0][1]:.2f}))')
     return Stance(not problems, pose, problems)
