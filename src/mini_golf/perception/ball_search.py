@@ -106,9 +106,10 @@ def _sweep_head(node, exclude=()):
 
 
 def _pan_positions():
-    """Evenly spaced pans from PAN_MAX to PAN_MIN, at most PAN_STEP apart."""
+    """Evenly spaced pans from PAN_MIN to PAN_MAX, at most PAN_STEP apart: the
+    sweep goes right to left (pan is positive to the left)."""
     n = math.ceil((PAN_MAX - PAN_MIN) / PAN_STEP)
-    return [PAN_MAX - k * (PAN_MAX - PAN_MIN) / n for k in range(n + 1)]
+    return [PAN_MIN + k * (PAN_MAX - PAN_MIN) / n for k in range(n + 1)]
 
 
 def _fresh_frames(node, timeout=FRAME_TIMEOUT):

@@ -159,11 +159,11 @@ def test_depth_at_clips_to_image():
 
 # --- head sweep ---
 
-def test_pan_positions_cover_range():
+def test_pan_positions_cover_range_right_to_left():
     pans = scan._pan_positions()
-    assert pans[0] == pytest.approx(scan.PAN_MAX)
-    assert pans[-1] == pytest.approx(scan.PAN_MIN)
-    steps = [a - b for a, b in zip(pans, pans[1:])]
+    assert pans[0] == pytest.approx(scan.PAN_MIN)                    # right first
+    assert pans[-1] == pytest.approx(scan.PAN_MAX)
+    steps = [b - a for a, b in zip(pans, pans[1:])]
     assert all(0 < s <= scan.PAN_STEP + 1e-9 for s in steps)
     assert max(steps) - min(steps) == pytest.approx(0.0, abs=1e-9)
 
