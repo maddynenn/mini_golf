@@ -1,5 +1,10 @@
 # R4: four hours on the robot, single strokes then full games
 
+**Ran on 2026-12-07** (single strokes only: games and the course were skipped
+for time). The results are in `PLAN.md` section 8 ("R4 results"); the games
+moved to `R5_Testing.md`, the course to R6. This file is kept as the record
+of what R4 was.
+
 R4 is the first time the robot plays real golf on its own. Each stroke
 (`run_stroke.py`, G4) finds the ball and the pin, chooses the shot (G3),
 drives, lines up, checks, swings, follows the ball and judges whether it
