@@ -10,8 +10,8 @@ is, the pin, and the obstacle map. Pure logic (no ROS).
 
 How:
   1. Directions: every COARSE_STEP round the ball whose stance is ok
-     (game/feasibility.stance: room for the base, nothing in the swing arc;
-     the robot faces the direction minus the swing's bias) and with a free run
+     (game/feasibility.stance: room for the base, nothing but the pin in the
+     swing arc; the robot faces the direction minus the swing's bias) and with a free run
      for the ball; plus the direct line to the pin.
   2. Speeds: SPEEDS spread over the calibrated range (game/shot_model.MODEL),
      plus, along the direct line, the speed that rolls to the pin + OVERSHOOT.
@@ -27,7 +27,9 @@ How:
      neighbouring speeds) with more launches.
 Direct shots, bank shots (the map's walls bounce the ball) and lay-ups (a
 short shot that leaves the ball closer, round a corner) all come from the same
-search. If no direction has an ok stance, the ball is stuck (ask for help).
+search. If no direction has an ok stance, the ball is stuck; with force=True
+the planner then plays anyway: every direction with a free run (or, if none,
+every direction) with its stance as it is, problems and all.
 
 The pin is narrow (a ~6.4 cm hit window) and the swing scatters (R2: +-3.2 deg,
 3 % in distance), so beyond ~1.5 m a direct shot rarely scores better than a
@@ -101,11 +103,13 @@ def evaluate(ball_grid, field, ball, target, direction, speed, model, params, ta
 
 
 def plan_shot(grid, ball, target, model=None, target_radius=None, params=None, seed=SEED,
-              extension=None, club_model=None):
+              extension=None, club_model=None, force=False):
     """The Plan for the ball at ball ((x, y)) and the pin at target, on grid
     (world.obstacles.ObstacleGrid with the pin in it as an obstacle, as the
     lidar sees it). model: shot_model.ShotModel (default the calibration);
-    target_radius: the pin's radius at ball height (default course.TARGET_SHAPE)."""
+    target_radius: the pin's radius at ball height (default course.TARGET_SHAPE).
+    force: when no direction has an ok stance, plan anyway with the stances
+    that aren't ok (the returned plan's reason says so) instead of None."""
     t0 = time.perf_counter()
     if model is None:
         from mini_golf.game import shot_model
@@ -116,6 +120,7 @@ def plan_shot(grid, ball, target, model=None, target_radius=None, params=None, s
     params = ball_model.params_from_model(model) if params is None else params
     rng = np.random.default_rng(seed)
     ball_grid = _ball_grid(grid, target)
+    arc_grid = feasibility.without_pin(grid, target)     # the club may sweep over the pin
     field = feasibility.distance_field(ball_grid, target, target_radius)
     direct = math.atan2(target[1] - ball[1], target[0] - ball[0])
 
@@ -123,7 +128,8 @@ def plan_shot(grid, ball, target, model=None, target_radius=None, params=None, s
     def ok(direction):
         if feasibility.free_run(ball_grid, ball, direction) < feasibility.MIN_FREE_RUN - 1e-9:
             return None
-        st = feasibility.stance(grid, ball, direction, extension, club_model, model.direction_bias)
+        st = feasibility.stance(grid, ball, direction, extension, club_model, model.direction_bias,
+                                arc_grid=arc_grid)
         return st if st.ok else None
     dirs = {}
     n_dirs = int(round(2 * math.pi / COARSE_STEP))
@@ -131,6 +137,16 @@ def plan_shot(grid, ball, target, model=None, target_radius=None, params=None, s
         st = ok(d)
         if st is not None:
             dirs[d] = st
+    forced = ''
+    if not dirs and force:
+        forced = 'forced: no direction has room for the robot and the swing'
+        def ok(direction):                                       # noqa: F811 (relaxed)
+            return feasibility.stance(grid, ball, direction, extension, club_model, model.direction_bias,
+                                      arc_grid=arc_grid)
+        all_dirs = [direct] + [direct + k * COARSE_STEP for k in range(1, n_dirs)]
+        run = [d for d in all_dirs
+               if feasibility.free_run(ball_grid, ball, d) >= feasibility.MIN_FREE_RUN - 1e-9]
+        dirs = {d: ok(d) for d in (run or all_dirs)}
     if not dirs:
         return Plan(None, [], 'no direction has room for the robot and the swing: the ball is stuck',
                     0, time.perf_counter() - t0)
@@ -185,7 +201,7 @@ def plan_shot(grid, ball, target, model=None, target_radius=None, params=None, s
             keep.append(c)
         if len(keep) >= TOP_KEEP:
             break
-    return Plan(keep[0], keep, '', evaluated, time.perf_counter() - t0)
+    return Plan(keep[0], keep, forced, evaluated, time.perf_counter() - t0)
 
 
 def _wrap(a):

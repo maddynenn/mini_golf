@@ -64,6 +64,13 @@ def test_ball_against_a_wall_is_stuck():
     assert p.best is None and 'stuck' in p.reason
 
 
+def test_stuck_ball_is_played_anyway_when_forced():
+    ball, pin = (2.5, -3.0 + 0.021 + 0.05), (2.5, 1.0)
+    p = plan(room(), ball, pin, force=True)
+    assert p.best is not None and not p.best.stance.ok and 'forced' in p.reason
+    assert math.sin(p.best.direction) > 0                                # away from the wall
+
+
 def test_ball_near_a_wall_plays_away_or_along_it():
     ball = (2.5, -3.0 + 0.40)                                            # 40 cm off the bottom wall
     p = plan(room(), ball, (2.5, 1.0))
@@ -120,3 +127,16 @@ def test_reaim_with_no_shift_changes_nothing():
     st = pytest.importorskip('mini_golf.game.stroke')
     assert st.reaim((1.0, 0.0), (1.0, 0.0), (2.0, 0.0), 0.1, 1.2, 0.8, MODEL) == pytest.approx((0.1, 1.2))
     assert st.reaim((1.0, 0.0), (1.0, 0.0), (4.0, 0.0), 0.1, 2.0, 0.0, MODEL) == pytest.approx((0.1, 2.0))
+
+
+def test_close_to_the_pin_goes_straight_at_it():
+    # R5 (2026-12-08): the ball stopped ~0.35 m short of the pin; the pin (a lidar
+    # obstacle) was in the follow-through's sweep for every shot at it, so the planner
+    # nudged the ball sideways. The pin is left out of the swing-arc check now.
+    for d in (0.3, 0.4, 0.5):
+        pin = (3.0, 0.0)
+        ball = (pin[0] - d, 0.0)
+        p = plan(room(boxes=[(pin[0] - 0.03, -0.03, pin[0] + 0.03, 0.03)]), ball, pin)
+        assert p.best is not None and p.reason == ''
+        assert off_direct(p.best, ball, pin) < 6, d
+        assert p.best.p_hit > 0.5, d

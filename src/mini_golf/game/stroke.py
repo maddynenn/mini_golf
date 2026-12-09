@@ -17,7 +17,8 @@ The steps (each one logged in rec, a game/record.GameRecord, with pictures):
      if there are several: nothing can tell which is the ball);
   3. the shot: game/shot_planner.plan_shot on the lidar's obstacle map: the
      best few (direction, speed) with their stances; none = the ball is stuck:
-     ask for help;
+     it swings regardless, with the best shot among the stances without room
+     (forced_plan);
   4. the drive to the staging pose (game/shot.drive_to_staging) for the best
      shot, or the next ones if the drive fails;
   5. the precise approach (navigation/approach.align), the 20 cm blind move;
@@ -274,7 +275,7 @@ def play_stroke(node, target, frame, rec, hint=None, given_ball=None, ask=True, 
     the ball is stuck, lost or the hit is unclear; swing_shot=False stops after
     lining up (a dry run). Needs ball_detector.setup(node) and goal.setup(node).
     Every step is logged in rec (a stroke is started in it). Returns a StrokeResult."""
-    from mini_golf.game import help, hit
+    from mini_golf.game import hit
     from mini_golf.manipulation import arm
     from mini_golf.navigation import goal
     from mini_golf.perception import ball_detector, ball_search
@@ -327,7 +328,7 @@ def play_stroke(node, target, frame, rec, hint=None, given_ball=None, ask=True, 
     rec.grid(grid, name=f'{number:02d}_obstacles')   # one per stroke
 
     def make_plan(grid, ball, tag=''):
-        plan = shot_planner.plan_shot(grid, ball, pin)
+        plan = forced_plan(log, rec, grid, ball, pin)
         rec.update(**{'plan' + tag: {
             'seconds': plan.seconds, 'evaluated': plan.evaluated, 'reason': plan.reason,
             'top': [{'direction': c.direction, 'speed': c.speed, 'p_hit': c.p_hit,
@@ -346,9 +347,6 @@ def play_stroke(node, target, frame, rec, hint=None, given_ball=None, ask=True, 
 
     def stuck(plan, ball):
         log.error(f'No shot: {plan.reason}')
-        if ask:
-            help.ask_for_help(node, f'the ball at ({ball[0]:.2f}, {ball[1]:.2f}) is stuck ({plan.reason}): '
-                                    'move it somewhere open and press Enter')
         return done('stuck', ball, plan.reason)
 
     plan = make_plan(grid, ball)
@@ -396,6 +394,18 @@ def play_stroke(node, target, frame, rec, hint=None, given_ball=None, ask=True, 
     return done(j.result, rest, j.reason, hint_next)
 
 
+def forced_plan(log, rec, grid, ball, pin):
+    """shot_planner.plan_shot, but a stuck ball (no direction with room for the
+    robot and the swing) is played anyway (R5: swing regardless instead of
+    asking for help): the best shot among the stances that aren't ok."""
+    plan = shot_planner.plan_shot(grid, ball, pin)
+    if plan.best is not None:
+        return plan
+    log.warn(f'stroke: {plan.reason}: swinging regardless (the best shot without room)')
+    rec.event('forced shot', reason=plan.reason, ball=ball)
+    return shot_planner.plan_shot(grid, ball, pin, force=True)
+
+
 def _attempt(node, rec, log, frame, pin, exclude, grid, plan, swing_shot, done, state):
     """Steps 4-6 of play_stroke for plan: drive, re-measure, line up, swing.
     Returns (swung, out): out is a StrokeResult when the stroke is over without a
@@ -430,13 +440,14 @@ def _attempt(node, rec, log, frame, pin, exclude, grid, plan, swing_shot, done, 
     shift = math.dist(close, ball)
     from mini_golf.game import feasibility
     new_dir, new_speed = reaim(ball, close, pin, chosen.direction, chosen.speed, chosen.p_hit)
-    st = feasibility.stance(grid, close, new_dir, bias=MODEL.direction_bias)
+    st = feasibility.stance(grid, close, new_dir, bias=MODEL.direction_bias,
+                            arc_grid=feasibility.without_pin(grid, pin))
     log.info(f'Ball re-measured from staging: ({close[0]:.2f}, {close[1]:.2f}), {shift * 100:.0f} cm from the '
              f'first look; shot {math.degrees(chosen.direction):+.1f} -> {math.degrees(new_dir):+.1f} deg, '
              f'{chosen.speed:.2f} -> {new_speed:.2f} rad/s')
     if shift > REPLAN_SHIFT or not st.ok:
         log.warn(f'stroke: re-planning from the re-measured ball ({"moved " + format(shift, ".2f") + " m" if shift > REPLAN_SHIFT else "the re-aimed stance is blocked"})')
-        plan = shot_planner.plan_shot(grid, close, pin)
+        plan = forced_plan(log, rec, grid, close, pin)
         if plan.best is None:
             return None, done('stuck', close, plan.reason)
         c = plan.best
@@ -510,7 +521,7 @@ def _attempt(node, rec, log, frame, pin, exclude, grid, plan, swing_shot, done, 
         n = sum(1 for e in rec.data['events'] if e.get('what') == 'replan')
         rec.save_json('preswing_lidar' + (f'_replan{n}' if n else ''), {'points_base_link': pts})
         rec.update(preswing_problems=problems)
-    result = swing.swing(node, check=preswing.make_check(node, r, on_scan=logged), speed=chosen.speed,
+    result = swing.swing(node, check=preswing.make_check(node, r, on_scan=logged, pin=pin, frame=frame), speed=chosen.speed,
                          measure=True,
                          extension=r.extension,
                          before_downswing=aim, at_impact=start_tracking, after_downswing=follow)

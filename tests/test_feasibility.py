@@ -146,3 +146,31 @@ def test_a_stance_the_planner_accepts_passes_the_pre_swing_check():
                 else:
                     rejected += 1
     assert rejected > 0
+
+
+def test_the_pin_is_left_out_of_the_swing_arc_only():
+    # R5 (2026-12-08): a pin 0.35 m ahead of the ball is in the follow-through's sweep;
+    # without_pin lets the club sweep over it (planner and pre-swing check alike),
+    # but the base still can't stand on it.
+    from mini_golf.game import preswing
+    from mini_golf.manipulation import club, swing
+    ball, pin = (2.65, 0.0), (3.0, 0.0)
+    g = room(boxes=[(pin[0] - 0.03, -0.03, pin[0] + 0.03, 0.03)])
+    st = fz.stance(g, ball, 0.0, bias=BIAS)
+    assert not st.ok and any('swing arc' in p for p in st.problems)
+    st = fz.stance(g, ball, 0.0, bias=BIAS, arc_grid=fz.without_pin(g, pin))
+    assert st.ok, st.problems
+    # a stance on the pin itself is still refused
+    on_pin = fz.stance(g, (pin[0] + 0.1, pin[1] - 0.7), 0.0, bias=BIAS, arc_grid=fz.without_pin(g, pin))
+    assert any('room for the base' in p for p in on_pin.problems)
+    # the pre-swing check: returns on the pin's face are left out, others still count
+    face = [preswing.to_base(st.pose, (pin[0] - 0.05, pin[1] + 0.01 * k)) for k in range(-5, 6)]
+    other = [preswing.to_base(st.pose, (ball[0] + 0.25, ball[1] + 0.15))]
+    r = type('R', (), dict(ok=True, reason='', along=0, side=0, blind_commanded=None,
+                           blind_moved=None, extension=0.2))()
+    args = (r, club.CLUB)
+    yaws = (swing.BACKSWING_YAW, swing.IMPACT_YAW)
+    pin_base = preswing.to_base(st.pose, pin)
+    assert preswing.check(*args, face, *yaws, club_yaw=-1.29)
+    assert preswing.check(*args, face, *yaws, club_yaw=-1.29, pin_base=pin_base) == []
+    assert preswing.check(*args, face + other, *yaws, club_yaw=-1.29, pin_base=pin_base)

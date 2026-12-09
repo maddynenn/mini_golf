@@ -30,10 +30,13 @@ the side away from the downswing. The swept area used to reach ARC_ANGLE_MARGIN
 behind BACKSWING_YAW (-1.57), where the club never goes (it stops at ~-1.29).
 Now, with the club's angle measured, the area starts at the club: what is
 behind its line is not in the downswing's way.
+R5 (2026-12-08): returns within feasibility.PIN_ARC_IGNORE of the pin are
+left out, as the planner's stance leaves the pin out of the swing arc (a shot
+from within ~0.6 m of the pin sweeps over it).
 """
 import math
 
-from mini_golf.game.feasibility import CLUB_TOE, SWEEP_ANGLE_MARGIN, SWEEP_REACH_MARGIN
+from mini_golf.game.feasibility import CLUB_TOE, PIN_ARC_IGNORE, SWEEP_ANGLE_MARGIN, SWEEP_REACH_MARGIN
 from mini_golf.robot_specs import ARM_END_OUT_AT_NO_EXTENSION
 
 BALL_TOL = 0.02             # m
@@ -92,10 +95,18 @@ def arc_intrusions(points, wrist, reach, from_yaw, to_yaw, club_yaw=None):
     return out
 
 
+def to_base(pose, p):
+    """World point p in base_link for a robot at pose (x, y, yaw)."""
+    dx, dy = p[0] - pose[0], p[1] - pose[1]
+    c, s = math.cos(pose[2]), math.sin(pose[2])
+    return (c * dx + s * dy, -s * dx + c * dy)
+
+
 def check(result, club_model, lidar_points, from_yaw, to_yaw, club_yaw=None,
-          ball_tol=BALL_TOL, odom_tol=ODOM_TOL):
+          ball_tol=BALL_TOL, odom_tol=ODOM_TOL, pin_base=None):
     """Problems (strings; [] = fine to swing) for an approach.AlignResult,
-    the club, and lidar returns in base_link (None = no scan)."""
+    the club, and lidar returns in base_link (None = no scan). pin_base: the
+    pin in base_link (or None); returns within PIN_ARC_IGNORE of it are left out."""
     problems = []
     if result is None or not result.ok:
         return ['not lined up' + ('' if result is None else f': {result.reason}')]
@@ -111,6 +122,9 @@ def check(result, club_model, lidar_points, from_yaw, to_yaw, club_yaw=None,
         problems.append('no lidar scan to check the swing arc')
     else:
         wrist, reach = club_geometry(result.extension, club_model)
+        if pin_base is not None:
+            lidar_points = [p for p in lidar_points
+                            if math.hypot(p[0] - pin_base[0], p[1] - pin_base[1]) > PIN_ARC_IGNORE]
         bad = arc_intrusions(lidar_points, wrist, reach, from_yaw, to_yaw, club_yaw)
         if bad:
             near = min(bad, key=lambda p: math.hypot(p[0] - wrist[0], p[1] - wrist[1]))
@@ -126,20 +140,29 @@ def check(result, club_model, lidar_points, from_yaw, to_yaw, club_yaw=None,
 
 # --- With ROS ---
 
-def make_check(node, result, club_model=None, on_scan=None):
+def make_check(node, result, club_model=None, on_scan=None, pin=None, frame=None):
     """A function for swing.swing(check=...): runs check() with the latest scan
     (needs goal.setup(node)), logs the problems, and returns True if there are
     none. The club is lowered at the backswing when the swing calls it.
-    on_scan(points, problems): called with the scan used (for the log)."""
+    on_scan(points, problems): called with the scan used (for the log).
+    pin: the pin's (x, y) in frame, left out of the swing arc (None: nothing is)."""
     def run():
         from mini_golf.manipulation import arm, club, swing
+        from mini_golf.navigation import goal
         from mini_golf.perception import target_detector
         model = club.CLUB if club_model is None else club_model
+        log = node.get_logger()
         pts, _, _ = target_detector.lidar_points(node, 'base_link')
         joints = arm.joint_positions(node) or {}
+        pin_base = None
+        if pin is not None:
+            pose = goal.world_pose(node, frame)
+            if pose is None:
+                log.warn('pre-swing check: no robot pose, so the pin is not left out of the swing arc')
+            else:
+                pin_base = to_base(pose, pin)
         problems = check(result, model, pts, swing.BACKSWING_YAW, swing.IMPACT_YAW,
-                         club_yaw=joints.get('joint_wrist_yaw'))
-        log = node.get_logger()
+                         club_yaw=joints.get('joint_wrist_yaw'), pin_base=pin_base)
         if on_scan is not None:
             try:
                 on_scan(pts, problems)

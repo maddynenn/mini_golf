@@ -4,6 +4,11 @@ config/nav2_params.yaml has its own copy of the robot radius (robot_radius) -
 keep the two the same.
 """
 
+# Which robot this is. Set by hand when testing: True on the Monadnock robot,
+# whose wrist and gripper need offsets (MONADNOCK_* in manipulation/arm.py and
+# manipulation/startup.py), False on the robot everything was first tuned on.
+MONADNOCK = False
+
 # Lidar mounting (base_link -> laser), from the Stretch 3 URDF joint_laser.
 # The lidar faces backwards, hence the yaw of pi.
 LIDAR_X = 0.004        # m
