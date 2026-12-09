@@ -273,8 +273,4 @@ More detail:
 - [docs/simulator.md](docs/simulator.md): running the robot scripts against a simulated robot
 - [docs/robot_testing.md](docs/robot_testing.md): step-by-step checks on the robot
 - [PLAN.md](PLAN.md): the plan for a full autonomous game, and what's done so far
-- [R5_Testing.md](R5_Testing.md): the next robot session (R5, one hour): full games in the test room, and the sheet to fill in
-- [R4_Testing.md](R4_Testing.md): the fourth robot session's guide (kept as a record; its results are in `PLAN.md` section 8)
-- [R3_Testing.md](R3_Testing.md): the third robot session's guide (kept as a record; its results are in `PLAN.md` section 8)
-- [R2_Testing.md](R2_Testing.md): the second robot session's guide (kept as a record; its results are in `PLAN.md` section 8)
-- [R1_Testing.md](R1_Testing.md): the first robot session's guide (kept as a record; its results are in `PLAN.md` section 8)
+- The robot sessions' guides (`R1_Testing.md` ... `R5_Testing.md`) and their logs (`r1_output_*.tgz` ... `r6_output_*.tgz`) are no longer on `main`: they are on the `r6-results` branch (and each session's own `rN-results` branch). Their results are in `PLAN.md` section 8.

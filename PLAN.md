@@ -24,6 +24,11 @@ Contents:
 
 ---
 
+**The session guides and logs** (`R1_Testing.md` ... `R5_Testing.md`,
+`r1_output_*.tgz` ... `r6_output_*.tgz`), named below, are no longer on `main`
+(2026-12-09): they are on the `r6-results` branch, and each on its session's
+`rN-results` branch.
+
 **Robot sessions:** R1 ran on 2026-12-03 and R2 on 2026-12-05
 (`R1_Testing.md`, `R2_Testing.md` were their guides). Their results, and what
 they changed, are in section 8 ("R1 results", "R2 results"). R2 got through
@@ -2321,3 +2326,8 @@ Note strokes per game and every help request, with its cause.
   in the fake node; the map frame and the fake Nav2's goals carry AMCL's
   error. N6 tested with it. `check_localization.py` runs on a HelloNode.
 - 2026-12-08: `R5_Testing.md` (one hour, test-room games).
+- 2026-12-09: `r6-results` merged into `main` (R5 and R6: the Monadnock
+  offsets, forced shots, the right-to-left sweep, the one-turn tuck, the pin
+  left out of the swing arc; R6's first game to a hit, in 3 strokes on the
+  open floor). The session guides and tarballs removed from `main` (they are
+  on `r6-results`).
