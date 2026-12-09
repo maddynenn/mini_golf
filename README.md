@@ -599,6 +599,7 @@ The scripts find `src/` on their own, so nothing needs to be installed and the
 repo can live anywhere.
 
 More detail:
+- [docs/technical.md](docs/technical.md): the technical guide: how each part works, with its maths and where it's implemented
 - [docs/navigation.md](docs/navigation.md): how driving works (Nav2, test mode), the Nav2 setup, tuning
 - [docs/path_planning.md](docs/path_planning.md): testing path planning without a robot
 - [docs/simulator.md](docs/simulator.md): running the robot scripts against a simulated robot
